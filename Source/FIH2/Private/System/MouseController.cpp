@@ -14,6 +14,11 @@
 #include "Materials/MaterialInterface.h"
 #include "System/Interactable.h"
 #include "System/GameplayEvents.h"
+#include "Menu/PauseMenu.h"
+#include "Engine/GameViewportClient.h"
+#include "Engine/LocalPlayer.h"
+#include "Framework/Application/SlateApplication.h"
+#include "InputCoreTypes.h"
 
 
 AMouseController::AMouseController()
@@ -25,6 +30,8 @@ AMouseController::AMouseController()
 	bShowMouseCursor = true;
 	bEnableClickEvents = true;
 	bEnableMouseOverEvents = true;
+
+	PauseKeys = { EKeys::Escape, EKeys::P, EKeys::Gamepad_Special_Right };
 }
 
 void AMouseController::BeginPlay()
@@ -42,6 +49,10 @@ void AMouseController::BeginPlay()
 			if (InputMapping)
 			{
 				InputSystem->AddMappingContext(InputMapping, 1);
+			}
+			if (PauseMappingContext)
+			{
+				InputSystem->AddMappingContext(PauseMappingContext, 2);
 			}
 		}
 	}
@@ -67,6 +78,120 @@ void AMouseController::SetupInputComponent()
 	{
 		Input->BindAction(LookAction, ETriggerEvent::Triggered, this, &AMouseController::OnMouseMoved);
 	}
+
+	// Pause : action et contexte créés ici à partir de PauseKeys (aucun asset à tenir à jour). Le contexte est
+	// ajouté dans BeginPlay. Menu ouvert, les entrées vont à l'UI seule : c'est le widget qui le referme.
+	if (!PauseInputAction)
+	{
+		PauseInputAction = NewObject<UInputAction>(this, TEXT("IA_Pause_Runtime"));
+		PauseInputAction->ValueType = EInputActionValueType::Boolean;
+		PauseInputAction->bTriggerWhenPaused = true;
+		PauseMappingContext = NewObject<UInputMappingContext>(this, TEXT("IMC_Pause_Runtime"));
+		for (const FKey& Key : PauseKeys)
+		{
+			PauseMappingContext->MapKey(PauseInputAction, Key);
+		}
+	}
+	Input->BindAction(PauseInputAction, ETriggerEvent::Started, this, &AMouseController::TogglePauseMenu);
+}
+
+// ------------------------------------------------------------------ Pause
+
+void AMouseController::TogglePauseMenu()
+{
+	if (PauseMenu)
+	{
+		ClosePauseMenu();
+	}
+	else
+	{
+		OpenPauseMenu();
+	}
+}
+
+void AMouseController::OpenPauseMenu()
+{
+	if (PauseMenu || !IsLocalController())
+	{
+		return;
+	}
+
+	// Un objet tenu est lâché : rien ne doit rester accroché à la souris pendant la pause.
+	if (bIsDragging || GrabbedActor)
+	{
+		OnMouseRelease();
+	}
+	bClickHeld = false;
+
+	const TSubclassOf<UPauseMenuRootWidget> WidgetClass = PauseMenuClass
+		? PauseMenuClass : TSubclassOf<UPauseMenuRootWidget>(UPauseMenuRootWidget::StaticClass());
+	PauseMenu = CreateWidget<UPauseMenuRootWidget>(this, WidgetClass);
+	if (!PauseMenu)
+	{
+		return;
+	}
+	PauseMenu->OnResumeRequested.AddUObject(this, &AMouseController::ClosePauseMenu);
+	PauseMenu->OnLeavingLevel.AddUObject(this, &AMouseController::RestoreInputAfterPause);
+	PauseMenu->AddToViewport(50); // au-dessus du HUD et du panneau du tutoriel
+
+	// Fige la simulation (UEcosystemSubsystem ne tique pas en pause), la physique, l'IA et les minuteries.
+	SetPause(true);
+
+	if (const ULocalPlayer* LocalPlayer = GetLocalPlayer())
+	{
+		if (UGameViewportClient* Viewport = LocalPlayer->ViewportClient.Get())
+		{
+			bPrevIgnoreInput = Viewport->IgnoreInput();
+			PrevCaptureMode = Viewport->GetMouseCaptureMode();
+			PrevLockMode = Viewport->GetMouseLockMode();
+			bPauseInputOverridden = true;
+		}
+	}
+	// « Jeu et UI » plutôt que « UI seulement » : les touches qui n'atteignent pas le menu (focus resté sur le
+	// viewport) arrivent quand même à l'action Pause, seule action déclenchable en pause, qui referme le menu.
+	// Les autres actions de jeu (clic, caméra) sont bloquées par la pause elle-même.
+	FInputModeGameAndUI InputMode;
+	InputMode.SetWidgetToFocus(PauseMenu->TakeWidget());
+	InputMode.SetLockMouseToViewportBehavior(EMouseLockMode::DoNotLock);
+	InputMode.SetHideCursorDuringCapture(false);
+	SetInputMode(InputMode);
+	bShowMouseCursor = true;
+}
+
+void AMouseController::ClosePauseMenu()
+{
+	if (!PauseMenu)
+	{
+		return;
+	}
+	PauseMenu->OnResumeRequested.RemoveAll(this);
+	PauseMenu->OnLeavingLevel.RemoveAll(this);
+	PauseMenu->RemoveFromParent();
+	PauseMenu = nullptr;
+
+	SetPause(false);
+	RestoreInputAfterPause();
+}
+
+void AMouseController::RestoreInputAfterPause()
+{
+	if (!bPauseInputOverridden)
+	{
+		return;
+	}
+	bPauseInputOverridden = false;
+
+	const ULocalPlayer* LocalPlayer = GetLocalPlayer();
+	UGameViewportClient* Viewport = LocalPlayer ? LocalPlayer->ViewportClient.Get() : nullptr;
+	if (!Viewport)
+	{
+		return;
+	}
+	Viewport->SetIgnoreInput(bPrevIgnoreInput);
+	Viewport->SetMouseCaptureMode(PrevCaptureMode);
+	Viewport->SetMouseLockMode(PrevLockMode);
+	// Le focus clavier était sur un bouton du menu : il revient au viewport de jeu.
+	FSlateApplication::Get().SetAllUserFocusToGameViewport();
 }
 
 
@@ -342,6 +467,8 @@ void AMouseController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		InfoChangedHandle.Reset();
 	}
 	RemoveHighlight();
+	// Changement de carte menu ouvert : le mode « UI seulement » ne doit pas suivre dans la carte suivante.
+	RestoreInputAfterPause();
 	Super::EndPlay(EndPlayReason);
 }
 

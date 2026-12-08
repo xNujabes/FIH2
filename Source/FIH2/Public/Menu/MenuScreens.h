@@ -7,7 +7,7 @@
 
 #include "CoreMinimal.h"
 #include "Blueprint/UserWidget.h"
-#include "Engine/TimerHandle.h"
+#include "Containers/Ticker.h"
 #include "Menu/LevelCatalog.h"
 #include "Menu/MenuButtonWidget.h"
 #include "System/FIH2ProgressionSubsystem.h"
@@ -205,8 +205,10 @@ public:
 
 protected:
 	virtual void BuildScreen() override;
+	virtual void NativeDestruct() override;
 
 private:
+	void StopCountdown();
 	void Resolve(bool bConfirmed);
 	void HandleCountdownTick();
 	void RefreshCountdownText();
@@ -221,5 +223,6 @@ private:
 	TFunction<void()> OnCancel;
 	int32 SecondsRemaining = 0;
 	bool bResolved = false;
-	FTimerHandle CountdownTimer;
+	/** Ticker du moteur, pas une minuterie du monde : le compte à rebours avance aussi quand le jeu est en pause. */
+	FTSTicker::FDelegateHandle CountdownTicker;
 };

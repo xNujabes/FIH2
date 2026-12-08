@@ -8,6 +8,7 @@
 #include "MouseController.generated.h"
 
 // AI Given solution 
+class UPauseMenuRootWidget;
 class UPhysicsHandleComponent;
 class UInputAction;
 class UMaterialInterface;
@@ -116,6 +117,29 @@ public:
 	
 	FVector GrabLocalPoint = FVector::ZeroVector;
 	
+	// ---------------------------------------------------------------- Pause (US-32)
+	/** Widget du menu pause (vide = UPauseMenuRootWidget natif, arbre construit en C++). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pause")
+	TSubclassOf<UPauseMenuRootWidget> PauseMenuClass;
+
+	/** Touches qui ouvrent le menu pause (lues au démarrage). Échap arrête aussi le Play In Editor : en PIE, utiliser P. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pause")
+	TArray<FKey> PauseKeys;
+
+	/** Met le jeu en pause (simulation, physique, IA, minuteries) et affiche le menu pause. */
+	UFUNCTION(BlueprintCallable, Category = "Pause")
+	void OpenPauseMenu();
+
+	/** Referme le menu pause et reprend la partie. */
+	UFUNCTION(BlueprintCallable, Category = "Pause")
+	void ClosePauseMenu();
+
+	UFUNCTION(BlueprintCallable, Category = "Pause")
+	void TogglePauseMenu();
+
+	UFUNCTION(BlueprintPure, Category = "Pause")
+	bool IsPauseMenuOpen() const { return PauseMenu != nullptr; }
+
 	UFUNCTION(BlueprintCallable) void AdjustGrabDistance(float AxisValue);
 	UFUNCTION(BlueprintPure) bool GetIsDragging() const { return bIsDragging; }
 	
@@ -130,6 +154,25 @@ public:
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<AActor> SelectedActor;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UPauseMenuRootWidget> PauseMenu;
+
+	/** Action « pause » créée à l'exécution depuis PauseKeys (déclenchable jeu en pause). */
+	UPROPERTY(Transient)
+	TObjectPtr<UInputAction> PauseInputAction;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UInputMappingContext> PauseMappingContext;
+
+	/** État du viewport avant le menu pause (le mode « UI seulement » est porté par le viewport, pas par le contrôleur). */
+	bool bPauseInputOverridden = false;
+	bool bPrevIgnoreInput = false;
+	EMouseCaptureMode PrevCaptureMode = EMouseCaptureMode::CapturePermanently_IncludingInitialMouseDown;
+	EMouseLockMode PrevLockMode = EMouseLockMode::LockOnCapture;
+
+	/** Rend au viewport les entrées de jeu d'avant la pause. Sans effet la 2e fois. */
+	void RestoreInputAfterPause();
 
 	/** Overlays d'origine des meshes surlignés, restaurés à la désélection. */
 	TMap<TWeakObjectPtr<UMeshComponent>, TWeakObjectPtr<UMaterialInterface>> SavedOverlays;

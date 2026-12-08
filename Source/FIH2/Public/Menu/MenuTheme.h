@@ -83,6 +83,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Palette")
 	FLinearColor FadeColor = FLinearColor(0.f, 0.005f, 0.012f, 1.f);
 
+	/** Voile posé sur la cuve quand le menu pause est ouvert (la scène reste devinable derrière). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Palette")
+	FLinearColor PauseBackdropColor = FLinearColor(0.f, 0.008f, 0.02f, 0.6f);
+
 	// ---------------------------------------------------------------- Tailles
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Metrics", meta = (ClampMin = "0"))
 	float CornerRadius = 14.f;
@@ -129,6 +133,10 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Metrics", meta = (ClampMin = "0"))
 	float DialogWidth = 640.f;
+
+	/** Largeur du panneau du menu pause en jeu. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Metrics", meta = (ClampMin = "0"))
+	float PauseMenuWidth = 480.f;
 
 	// ---------------------------------------------------------------- Polices (lisibilité : jamais sous 18 à 1080p)
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Fonts", meta = (ClampMin = "18"))

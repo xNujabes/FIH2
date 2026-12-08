@@ -873,20 +873,34 @@ void UConfirmDialogScreen::OnScreenShown()
 	if (SecondsRemaining > 0)
 	{
 		RefreshCountdownText();
-		if (UWorld* World = GetWorld())
+		// Un appel par seconde (unité du compte à rebours), pas de Tick. Ticker du moteur plutôt qu'une minuterie
+		// du monde : le compte à rebours doit avancer aussi quand le jeu est en pause (réglages du menu pause).
+		StopCountdown();
+		CountdownTicker = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
 		{
-			// Une minuterie d'une seconde (unité du compte à rebours), pas de Tick.
-			World->GetTimerManager().SetTimer(CountdownTimer,
-				FTimerDelegate::CreateUObject(this, &UConfirmDialogScreen::HandleCountdownTick), 1.f, true);
-		}
+			HandleCountdownTick();
+			return true;
+		}), 1.f);
 	}
 }
 
 void UConfirmDialogScreen::OnScreenHidden()
 {
-	if (UWorld* World = GetWorld())
+	StopCountdown();
+}
+
+void UConfirmDialogScreen::NativeDestruct()
+{
+	StopCountdown();
+	Super::NativeDestruct();
+}
+
+void UConfirmDialogScreen::StopCountdown()
+{
+	if (CountdownTicker.IsValid())
 	{
-		World->GetTimerManager().ClearTimer(CountdownTimer);
+		FTSTicker::GetCoreTicker().RemoveTicker(CountdownTicker);
+		CountdownTicker.Reset();
 	}
 }
 

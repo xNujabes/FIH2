@@ -10,6 +10,7 @@
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
+#include "Containers/Ticker.h"
 #include "Engine/World.h"
 #include "Input/Events.h"
 #include "InputCoreTypes.h"
@@ -64,8 +65,8 @@ void UMainMenuRootWidget::BuildTree()
 
 	// Fond invisible mais cliquable : un clic « dans le vide » revient à la racine, qui redonne le focus à l'écran
 	// (sinon le clavier et la manette n'auraient plus de cible).
-	UBorder* ClickCatcher = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ClickCatcher"));
-	ClickCatcher->SetBrushColor(FLinearColor::Transparent);
+	ClickCatcher = WidgetTree->ConstructWidget<UBorder>(UBorder::StaticClass(), TEXT("ClickCatcher"));
+	ClickCatcher->SetBrushColor(FLinearColor::Transparent); // couleur définitive dans NativeConstruct (GetBackdropColor)
 	ClickCatcher->SetVisibility(ESlateVisibility::Visible);
 	FillCanvas(Canvas->AddChildToCanvas(ClickCatcher), FMargin(0.f), 0);
 
@@ -105,16 +106,20 @@ void UMainMenuRootWidget::NativeConstruct()
 	{
 		return;
 	}
+	if (ClickCatcher)
+	{
+		ClickCatcher->SetBrushColor(GetBackdropColor());
+	}
 
 	// Premier écran, puis fondu depuis le noir : la cuve apparaît derrière le menu.
-	if (UMenuScreenWidget* Main = GetOrCreateScreen(UMainMenuScreen::StaticClass()))
+	if (UMenuScreenWidget* First = GetOrCreateScreen(GetInitialScreenClass()))
 	{
-		ScreenStack.Add(Main);
-		TransitionScreens(nullptr, Main, true);
+		ScreenStack.Add(First);
+		TransitionScreens(nullptr, First, true);
 	}
 
 	UMenuTweenSubsystem* Tweens = UMenuTweenSubsystem::Get(this);
-	if (FadeOverlay && Tweens)
+	if (FadeOverlay && Tweens && ShouldPlayIntroFade())
 	{
 		FMenuTweenSpec Fade;
 		Fade.Duration = UMenuTheme::Get().IntroFadeDuration;
@@ -138,6 +143,11 @@ void UMainMenuRootWidget::NativeConstruct()
 }
 
 // ------------------------------------------------------------------ Pile d'écrans
+
+TSubclassOf<UMenuScreenWidget> UMainMenuRootWidget::GetInitialScreenClass() const
+{
+	return UMainMenuScreen::StaticClass();
+}
 
 UMenuScreenWidget* UMainMenuRootWidget::GetCurrentScreen() const
 {
@@ -387,13 +397,33 @@ void UMainMenuRootWidget::ShowConfirm(const FText& Title, const FText& Message, 
 
 void UMainMenuRootWidget::LaunchLevel(const FLevelCatalogEntry& Entry)
 {
-	if (bLaunching || bInputLocked || Entry.Map.IsNull())
+	if (Entry.Map.IsNull())
+	{
+		return;
+	}
+	TWeakObjectPtr<UMainMenuRootWidget> WeakThis(this);
+	const TSoftObjectPtr<UWorld> Map = Entry.Map;
+	LaunchWithFade([WeakThis, Map]()
+	{
+		if (WeakThis.IsValid())
+		{
+			UGameplayStatics::OpenLevelBySoftObjectPtr(WeakThis.Get(), Map);
+		}
+	});
+}
+
+void UMainMenuRootWidget::LaunchWithFade(TFunction<void()> OpenAction)
+{
+	// Pas de test de bInputLocked ici : une boîte de confirmation appelle ce lancement juste après avoir lancé sa
+	// propre fermeture animée, qui verrouille les entrées. Seul un lancement déjà en cours est refusé ; les clics
+	// pendant une transition sont, eux, déjà bloqués par SetInputLocked.
+	if (bLaunching || !OpenAction)
 	{
 		return;
 	}
 	bLaunching = true; // les entrées restent verrouillées jusqu'au changement de carte
 	SetInputLocked(true);
-	PendingMap = Entry.Map;
+	PendingOpen = MoveTemp(OpenAction);
 
 	UMenuTweenSubsystem* Tweens = UMenuTweenSubsystem::Get(this);
 	if (!FadeOverlay || !Tweens)
@@ -426,35 +456,37 @@ void UMainMenuRootWidget::HandleLaunchFadeFinished()
 		LoadingBox->SetVisibility(ESlateVisibility::HitTestInvisible);
 	}
 
-	// L'ouverture est repoussée au tick suivant : l'écran noir et l'indicateur sont dessinés avant le chargement.
+	// L'ouverture est repoussée à l'image suivante : l'écran noir et l'indicateur sont dessinés avant le chargement.
+	// Ticker du moteur plutôt qu'une minuterie du monde : celle-ci est figée quand le jeu est en pause (menu pause).
 	// À BRANCHER : OpenLevel charge la carte de façon bloquante (l'indicateur est figé pendant ce temps). Un
 	// chargement réellement asynchrone demande un « seamless travel » avec une carte de transition ; précharger
 	// le paquet ici ne sert à rien, le moteur libère tout avant de charger la nouvelle carte.
-	if (UWorld* World = GetWorld())
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this](float)
 	{
-		TWeakObjectPtr<UMainMenuRootWidget> WeakThis(this);
-		World->GetTimerManager().SetTimerForNextTick(FTimerDelegate::CreateWeakLambda(this, [WeakThis]()
-		{
-			if (WeakThis.IsValid())
-			{
-				WeakThis->OpenPendingLevel();
-			}
-		}));
-	}
+		OpenPendingLevel();
+		return false; // une seule fois
+	}));
 }
 
-void UMainMenuRootWidget::OpenPendingLevel()
+void UMainMenuRootWidget::PrepareForLevelChange()
 {
-	if (PendingMap.IsNull())
-	{
-		return;
-	}
 	// Le niveau doit retrouver ses entrées de jeu : le mode « UI seulement » du menu ne doit pas le suivre.
 	if (AMainMenuPlayerController* MenuController = Cast<AMainMenuPlayerController>(GetOwningPlayer()))
 	{
 		MenuController->RestoreGameInput();
 	}
-	UGameplayStatics::OpenLevelBySoftObjectPtr(this, PendingMap);
+}
+
+void UMainMenuRootWidget::OpenPendingLevel()
+{
+	if (!PendingOpen)
+	{
+		return;
+	}
+	TFunction<void()> OpenAction = MoveTemp(PendingOpen);
+	PendingOpen = nullptr;
+	PrepareForLevelChange();
+	OpenAction();
 }
 
 #undef LOCTEXT_NAMESPACE
