@@ -87,8 +87,8 @@ public:
 
 	/**
 	 * Multiplicateur de sensibilité de la caméra choisi par le joueur.
-	 * À BRANCHER : la vitesse de caméra vit dans le graphe de BP_Tank (PanSpeed / ZoomSpeed) ; multiplier ces
-	 * valeurs par ce résultat (nœud « Get FIH2ProgressionSubsystem » → GetCameraSensitivity).
+	 * Lu à chaque image par BP_Tank (fonction GetCameraSensitivityMultiplier) : la rotation, PanSpeed et ZoomSpeed
+	 * en sont multipliés, donc un changement dans les réglages s'applique tout de suite, même depuis le menu pause.
 	 */
 	UFUNCTION(BlueprintPure, Category = "FIH2|Settings")
 	float GetCameraSensitivity() const;
