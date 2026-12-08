@@ -18,6 +18,8 @@
 
 #define LOCTEXT_NAMESPACE "FIH2Menu"
 
+DEFINE_LOG_CATEGORY_STATIC(LogFIH2Pause, Log, All);
+
 // ====================================================================== Racine
 
 TSubclassOf<UMenuScreenWidget> UPauseMenuRootWidget::GetInitialScreenClass() const
@@ -57,6 +59,33 @@ void UPauseMenuRootWidget::RequestResume()
 		return;
 	}
 	OnResumeRequested.Broadcast();
+}
+
+void UPauseMenuRootWidget::RequestRestart()
+{
+	TWeakObjectPtr<UPauseMenuRootWidget> WeakThis(this);
+	ShowConfirm(
+		LOCTEXT("RestartTitle", "Recommencer le niveau ?"),
+		LOCTEXT("RestartMessage", "L'aquarium repart de son état de départ. Tout ce qui s'est passé depuis le début du niveau sera perdu."),
+		LOCTEXT("RestartConfirm", "Recommencer"),
+		LOCTEXT("RestartCancel", "Annuler"),
+		[WeakThis]()
+		{
+			if (!WeakThis.IsValid())
+			{
+				return;
+			}
+			// Nom court de la carte courante (sans le préfixe PIE) : rechargement complet, simulation comprise.
+			const FString MapName = UGameplayStatics::GetCurrentLevelName(WeakThis.Get(), true);
+			UE_LOG(LogFIH2Pause, Log, TEXT("Recommencer : rechargement de %s."), *MapName);
+			WeakThis->LaunchWithFade([WeakThis, MapName]()
+			{
+				if (WeakThis.IsValid())
+				{
+					UGameplayStatics::OpenLevel(WeakThis.Get(), FName(*MapName));
+				}
+			});
+		});
 }
 
 void UPauseMenuRootWidget::RequestMainMenu()
@@ -143,6 +172,7 @@ void UPauseMenuScreen::BuildScreen()
 
 	UMenuButtonWidget* ResumeButton = AddButton(LOCTEXT("Resume", "Reprendre"), true, TEXT("ResumeButton"));
 	UMenuButtonWidget* SettingsButton = AddButton(LOCTEXT("PauseSettings", "Réglages"), false, TEXT("SettingsButton"));
+	UMenuButtonWidget* RestartButton = AddButton(LOCTEXT("Restart", "Recommencer"), false, TEXT("RestartButton"));
 	UMenuButtonWidget* MenuButton = AddButton(LOCTEXT("MainMenu", "Menu principal"), false, TEXT("MainMenuButton"));
 
 	ResumeButton->OnClicked.AddWeakLambda(this, [this]()
@@ -152,6 +182,10 @@ void UPauseMenuScreen::BuildScreen()
 	SettingsButton->OnClicked.AddWeakLambda(this, [this]()
 	{
 		if (UMainMenuRootWidget* RootWidget = GetRoot()) { RootWidget->PushScreen(USettingsScreen::StaticClass()); }
+	});
+	RestartButton->OnClicked.AddWeakLambda(this, [this]()
+	{
+		if (UPauseMenuRootWidget* PauseRoot = GetPauseRoot()) { PauseRoot->RequestRestart(); }
 	});
 	MenuButton->OnClicked.AddWeakLambda(this, [this]()
 	{

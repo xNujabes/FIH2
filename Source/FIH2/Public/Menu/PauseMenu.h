@@ -1,7 +1,7 @@
-// Menu pause en jeu (US-32) : Reprendre / Réglages / Menu principal.
+// Menu pause en jeu (US-32) : Reprendre / Réglages / Recommencer / Menu principal.
 // Réutilise la pile d'écrans du menu principal (transitions, réglages, boîte de confirmation) : seuls l'écran
 // d'entrée, le voile et le départ du niveau changent. Ouvert et fermé par AMouseController (Échap, P, Start).
-// Menu principal passe par une confirmation, puis un fondu au noir.
+// Recommencer (US-23) et Menu principal passent par une confirmation, puis un fondu au noir.
 
 #pragma once
 
@@ -22,10 +22,13 @@ public:
 	/** « Reprendre », Échap ou Start sur l'écran de pause : le contrôleur referme le menu. */
 	FSimpleMulticastDelegate OnResumeRequested;
 
-	/** Le niveau va être quitté (menu principal) : le contrôleur rend ses entrées de jeu au viewport. */
+	/** Le niveau va être quitté (recommencer, menu principal) : le contrôleur rend ses entrées de jeu au viewport. */
 	FSimpleMulticastDelegate OnLeavingLevel;
 
 	void RequestResume();
+
+	/** Confirmation, puis rechargement de la carte courante : l'écosystème repart de son état de départ. */
+	void RequestRestart();
 
 	/** Confirmation, puis retour au menu principal (la sauvegarde est écrite avant). */
 	void RequestMainMenu();
