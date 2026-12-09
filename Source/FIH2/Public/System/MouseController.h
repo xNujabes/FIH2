@@ -8,6 +8,8 @@
 #include "MouseController.generated.h"
 
 // AI Given solution 
+class AInventoryPreviewActor;
+class UInventoryPanelWidget;
 class UPauseMenuRootWidget;
 class UPhysicsHandleComponent;
 class UInputAction;
@@ -140,8 +142,47 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Pause")
 	bool IsPauseMenuOpen() const { return PauseMenu != nullptr; }
 
+	// ---------------------------------------------------------------- Inventaire limité (US-45)
+	/** Panneau d'inventaire (vide = UInventoryPanelWidget natif). Créé seulement si le niveau a un inventaire. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Inventory")
+	TSubclassOf<UInventoryPanelWidget> InventoryPanelClass;
+
+	/** PLACEMENT_SEUIL_GLISSER = 8 px [4–20] : au-delà, un appui relâché dans la cuve est un glisser-déposer (pose immédiate). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory", meta = (ClampMin = "0"))
+	float PlacementDragThreshold = 8.f;
+
+	/** PLACEMENT_DISTANCE_DEPART = 0,35 × TraceRange [0,1–0,8] : distance de l'objet tenu au départ (molette pour l'ajuster). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory", meta = (ClampMin = "0.02", ClampMax = "1"))
+	float PlacementStartAlpha = 0.35f;
+
+	/** PLACEMENT_VITESSE_SUIVI = 20 /s [5–40] : lissage de l'objet tenu derrière le curseur. 0 = collé au curseur. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory", meta = (ClampMin = "0"))
+	float PlacementFollowSpeed = 20.f;
+
+	/**
+	 * Fait apparaître l'objet de la ligne EntryIndex déjà tenu sous le curseur (aperçu inanimé).
+	 * Rien n'est décompté avant la pose. false si la ligne est épuisée ou si le menu pause est ouvert.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	bool BeginInventoryPlacement(int32 EntryIndex);
+
+	/** Range l'objet tenu sans le poser (quantité inchangée). */
+	UFUNCTION(BlueprintCallable, Category = "Inventory")
+	void CancelInventoryPlacement();
+
+	/** Ligne d'inventaire actuellement tenue (INDEX_NONE si aucune). */
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	int32 GetPlacingEntryIndex() const { return PlacingEntryIndex; }
+
+	UFUNCTION(BlueprintPure, Category = "Inventory")
+	bool IsPlacingFromInventory() const { return PlacingEntryIndex != INDEX_NONE; }
+
+	/** Natif : un objet est pris, posé ou rangé (le panneau met à jour sa surbrillance). */
+	FSimpleMulticastDelegate OnPlacementChanged;
+
 	UFUNCTION(BlueprintCallable) void AdjustGrabDistance(float AxisValue);
-	UFUNCTION(BlueprintPure) bool GetIsDragging() const { return bIsDragging; }
+	/** Vrai pendant un glisser ou quand un objet de l'inventaire est tenu : BP_Tank envoie alors la molette à AdjustGrabDistance. */
+	UFUNCTION(BlueprintPure) bool GetIsDragging() const { return bIsDragging || IsPlacingFromInventory(); }
 	
 	void UpdateDragTarget(float DeltaTime);
 	void UpdateFocus(float DeltaTime);
@@ -157,6 +198,29 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UPauseMenuRootWidget> PauseMenu;
+
+	// Inventaire (US-45)
+	UPROPERTY(Transient)
+	TObjectPtr<UInventoryPanelWidget> InventoryPanel;
+
+	UPROPERTY(Transient)
+	TObjectPtr<AInventoryPreviewActor> PlacementPreview;
+
+	int32 PlacingEntryIndex = INDEX_NONE;
+	/** Le bouton gauche est encore enfoncé depuis l'appui sur l'inventaire : son relâchement décide clic ou glisser-déposer. */
+	bool bPlacementPressPending = false;
+	/** Premier placement de l'aperçu : collé au curseur, sans lissage. */
+	bool bPlacementSnap = true;
+	FVector2D PlacementPressPosition = FVector2D::ZeroVector;
+
+	void CreateInventoryPanel();
+	void UpdatePlacement(float DeltaTime);
+	/** Point visé par le curseur pour l'objet tenu (même règle que le glisser : rayon × GrabAlpha, coupé par le décor). */
+	bool ComputePlacementTarget(FVector& OutLocation) const;
+	/** Pose l'objet tenu : crée le vrai acteur (qui s'anime), décompte l'inventaire. Définitif. */
+	void PlaceFromInventory();
+	/** Détruit l'aperçu et oublie la ligne tenue. */
+	void EndPlacement();
 
 	/** Action « pause » créée à l'exécution depuis PauseKeys (déclenchable jeu en pause). */
 	UPROPERTY(Transient)

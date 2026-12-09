@@ -15,6 +15,11 @@
 #include "System/Interactable.h"
 #include "System/GameplayEvents.h"
 #include "Menu/PauseMenu.h"
+#include "System/InventoryPanelWidget.h"
+#include "System/InventoryPreviewActor.h"
+#include "System/InventorySubsystem.h"
+#include "Camera/PlayerCameraManager.h"
+#include "Engine/World.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/SlateApplication.h"
@@ -56,6 +61,8 @@ void AMouseController::BeginPlay()
 			}
 		}
 	}
+
+	CreateInventoryPanel();
 }
 
 void AMouseController::SetupInputComponent()
@@ -121,6 +128,8 @@ void AMouseController::OpenPauseMenu()
 	{
 		OnMouseRelease();
 	}
+	// Un objet pris dans l'inventaire mais pas encore posé y retourne (rien n'a été décompté).
+	CancelInventoryPlacement();
 	bClickHeld = false;
 
 	const TSubclassOf<UPauseMenuRootWidget> WidgetClass = PauseMenuClass
@@ -197,6 +206,18 @@ void AMouseController::RestoreInputAfterPause()
 
 void AMouseController::OnMouseClick()
 {
+	// Objet de l'inventaire tenu (après un simple clic sur son bouton) : ce clic dans la cuve le pose.
+	// Il ne saisit rien d'autre. Pendant un glisser-déposer, c'est le relâchement qui pose (UpdatePlacement).
+	if (IsPlacingFromInventory())
+	{
+		bClickHeld = false;
+		if (!bPlacementPressPending)
+		{
+			PlaceFromInventory();
+		}
+		return;
+	}
+
 	bClickHeld = true;
 
 	TArray<FHitResult> OutHits;
@@ -467,6 +488,7 @@ void AMouseController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 		InfoChangedHandle.Reset();
 	}
 	RemoveHighlight();
+	EndPlacement();
 	// Changement de carte menu ouvert : le mode « UI seulement » ne doit pas suivre dans la carte suivante.
 	RestoreInputAfterPause();
 	Super::EndPlay(EndPlayReason);
@@ -474,7 +496,7 @@ void AMouseController::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AMouseController::AdjustGrabDistance(float AxisValue)
 {
-	if (!bIsDragging) return;
+	if (!bIsDragging && !IsPlacingFromInventory()) return;
 	GrabAlpha = FMath::Clamp(GrabAlpha + -AxisValue * GrabScrollSpeed, MinGrabAlpha, 1.f);
 }
 
@@ -558,5 +580,188 @@ void AMouseController::PlayerTick(float DeltaTime)
 {
 	Super::PlayerTick(DeltaTime);
 	UpdateDragTarget(DeltaTime);
+	UpdatePlacement(DeltaTime);
 	UpdateFocus(DeltaTime);
+}
+
+// ============================================================================ Inventaire limité (US-45)
+
+void AMouseController::CreateInventoryPanel()
+{
+	if (!IsLocalController() || InventoryPanel)
+	{
+		return;
+	}
+	const UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
+	if (!Inventory || !Inventory->HasInventory())
+	{
+		return; // niveau sans inventaire (tutoriel) : pas de panneau
+	}
+	const TSubclassOf<UInventoryPanelWidget> WidgetClass = InventoryPanelClass
+		? InventoryPanelClass : TSubclassOf<UInventoryPanelWidget>(UInventoryPanelWidget::StaticClass());
+	InventoryPanel = CreateWidget<UInventoryPanelWidget>(this, WidgetClass);
+	if (InventoryPanel)
+	{
+		InventoryPanel->AddToViewport(5); // sous le menu pause (50)
+	}
+}
+
+bool AMouseController::BeginInventoryPlacement(int32 EntryIndex)
+{
+	UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
+	if (IsPauseMenuOpen() || !Inventory || !Inventory->CanTake(EntryIndex) || !GetWorld())
+	{
+		return false;
+	}
+
+	// Une seule chose en main : l'objet saisi dans la cuve est lâché, un autre objet d'inventaire est rangé.
+	if (bIsDragging || GrabbedActor)
+	{
+		OnMouseRelease();
+	}
+	EndPlacement();
+
+	const FInventoryEntry& Entry = Inventory->GetEntries()[EntryIndex];
+	const float CameraYaw = PlayerCameraManager ? PlayerCameraManager->GetCameraRotation().Yaw : 0.f;
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+	Params.ObjectFlags |= RF_Transient;
+	PlacementPreview = GetWorld()->SpawnActor<AInventoryPreviewActor>(
+		AInventoryPreviewActor::StaticClass(), FVector::ZeroVector, FRotator(0.f, CameraYaw, 0.f), Params);
+	if (!PlacementPreview)
+	{
+		return false;
+	}
+	PlacementPreview->BuildFrom(Entry.ActorClass, Entry.PreviewMesh, Entry.PreviewScale, SelectionOverlayMaterial);
+	PlacementPreview->SetActorHiddenInGame(true); // montré dès qu'un point valide est visé
+
+	PlacingEntryIndex = EntryIndex;
+	bPlacementSnap = true;
+	GrabAlpha = FMath::Clamp(PlacementStartAlpha, MinGrabAlpha, 1.f);
+	bPlacementPressPending = FSlateApplication::IsInitialized()
+		&& FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton);
+	PlacementPressPosition = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetCursorPos() : FVector2D::ZeroVector;
+
+	OnPlacementChanged.Broadcast();
+	return true;
+}
+
+void AMouseController::CancelInventoryPlacement()
+{
+	if (!IsPlacingFromInventory())
+	{
+		return;
+	}
+	EndPlacement();
+	OnPlacementChanged.Broadcast();
+}
+
+void AMouseController::EndPlacement()
+{
+	if (PlacementPreview)
+	{
+		PlacementPreview->Destroy();
+		PlacementPreview = nullptr;
+	}
+	PlacingEntryIndex = INDEX_NONE;
+	bPlacementPressPending = false;
+}
+
+bool AMouseController::ComputePlacementTarget(FVector& OutLocation) const
+{
+	FVector WorldLocation, WorldDirection;
+	if (!DeprojectMousePositionToWorld(WorldLocation, WorldDirection))
+	{
+		return false;
+	}
+	OutLocation = WorldLocation + WorldDirection * (TraceRange * GrabAlpha);
+
+	FHitResult Hit;
+	FCollisionQueryParams Params(FName(TEXT("InventoryPlacementTrace")), true);
+	Params.AddIgnoredActor(PlacementPreview);
+	if (GetWorld()->LineTraceSingleByChannel(Hit, WorldLocation, OutLocation, ECC_Visibility, Params))
+	{
+		// Décor plus proche que la distance voulue : l'objet est posé contre lui, sans s'y enfoncer.
+		const float Offset = PlacementPreview ? PlacementPreview->GetBottomOffset() : 0.f;
+		OutLocation = Hit.ImpactPoint + Hit.ImpactNormal * Offset;
+	}
+	return true;
+}
+
+void AMouseController::UpdatePlacement(float DeltaTime)
+{
+	if (!IsPlacingFromInventory())
+	{
+		return;
+	}
+	if (!PlacementPreview)
+	{
+		CancelInventoryPlacement();
+		return;
+	}
+
+	FVector Target;
+	if (ComputePlacementTarget(Target))
+	{
+		const FVector Current = PlacementPreview->GetActorLocation();
+		const FVector NewLocation = (bPlacementSnap || PlacementFollowSpeed <= 0.f)
+			? Target : FMath::VInterpTo(Current, Target, DeltaTime, PlacementFollowSpeed);
+		PlacementPreview->SetActorLocation(NewLocation);
+		PlacementPreview->SetActorHiddenInGame(false);
+		bPlacementSnap = false;
+	}
+
+	// Relâchement de l'appui fait sur l'inventaire : clic simple (on garde l'objet) ou glisser-déposer (on pose).
+	if (bPlacementPressPending)
+	{
+		const bool bStillDown = FSlateApplication::IsInitialized()
+			&& FSlateApplication::Get().GetPressedMouseButtons().Contains(EKeys::LeftMouseButton);
+		if (!bStillDown)
+		{
+			bPlacementPressPending = false;
+			const FVector2D CursorNow = FSlateApplication::IsInitialized() ? FSlateApplication::Get().GetCursorPos() : PlacementPressPosition;
+			const bool bDragged = FVector2D::Distance(CursorNow, PlacementPressPosition) >= PlacementDragThreshold;
+			const bool bOverPanel = InventoryPanel && InventoryPanel->IsCursorOverPanel();
+			if (bDragged && bOverPanel)
+			{
+				CancelInventoryPlacement(); // glissé puis ramené sur l'inventaire : rangé
+			}
+			else if (bDragged && !bPlacementSnap)
+			{
+				PlaceFromInventory(); // glisser-déposer dans la cuve
+			}
+			// Sinon : simple clic, l'objet reste tenu jusqu'au prochain clic dans la cuve.
+		}
+	}
+}
+
+void AMouseController::PlaceFromInventory()
+{
+	UInventorySubsystem* Inventory = UInventorySubsystem::Get(this);
+	const int32 EntryIndex = PlacingEntryIndex;
+	if (!Inventory || !PlacementPreview || !Inventory->CanTake(EntryIndex))
+	{
+		CancelInventoryPlacement();
+		return;
+	}
+
+	const FInventoryEntry& Entry = Inventory->GetEntries()[EntryIndex];
+	// Pose à l'emplacement de l'aperçu. Échelle 1 : l'acteur garde l'échelle de sa classe (un kelp repart petit et pousse).
+	const FVector Location = PlacementPreview->GetActorLocation();
+	const FRotator Rotation = PlacementPreview->GetActorRotation();
+	EndPlacement();
+
+	FActorSpawnParameters Params;
+	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	AActor* Placed = GetWorld()->SpawnActor<AActor>(Entry.ActorClass, Location, Rotation, Params);
+	if (!Placed)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("Inventaire : impossible de poser %s."), *GetNameSafe(Entry.ActorClass));
+		OnPlacementChanged.Broadcast();
+		return;
+	}
+	// Définitif : décompté ici, jamais rendu à l'inventaire.
+	Inventory->Consume(EntryIndex, Placed);
+	OnPlacementChanged.Broadcast();
 }
