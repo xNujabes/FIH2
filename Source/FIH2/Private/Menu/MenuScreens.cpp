@@ -939,15 +939,20 @@ void UConfirmDialogScreen::Resolve(bool bConfirmed)
 	}
 	bResolved = true;
 
-	// Les rappels sont copiés avant de refermer : ils peuvent rouvrir une boîte et écraser ceux-ci.
+	StopCountdown();
 	TFunction<void()> Callback = bConfirmed ? MoveTemp(OnConfirm) : MoveTemp(OnCancel);
 	OnConfirm = nullptr;
 	OnCancel = nullptr;
 
-	RootWidget->PopScreen();
+	// Le rappel passe avant la fermeture : s'il quitte le niveau (Recommencer, Menu principal, lancement),
+	// le fondu au noir part de la boîte elle-même, sans réafficher l'écran précédent pendant le fondu.
 	if (Callback)
 	{
 		Callback();
+	}
+	if (!RootWidget->IsLaunching())
+	{
+		RootWidget->PopScreen();
 	}
 }
 

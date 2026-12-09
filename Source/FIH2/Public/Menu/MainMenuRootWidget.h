@@ -49,6 +49,9 @@ public:
 	 */
 	void LaunchWithFade(TFunction<void()> OpenAction);
 
+	/** Vrai dès qu'un lancement (fondu au noir puis changement de carte) a commencé. */
+	bool IsLaunching() const { return bLaunching; }
+
 	/** Vrai pendant une transition ou un lancement : toutes les entrées sont ignorées. */
 	bool IsInputLocked() const { return bInputLocked; }
 

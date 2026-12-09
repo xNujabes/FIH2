@@ -421,9 +421,9 @@ void UMainMenuRootWidget::LaunchLevel(const FLevelCatalogEntry& Entry)
 
 void UMainMenuRootWidget::LaunchWithFade(TFunction<void()> OpenAction)
 {
-	// Pas de test de bInputLocked ici : une boîte de confirmation appelle ce lancement juste après avoir lancé sa
-	// propre fermeture animée, qui verrouille les entrées. Seul un lancement déjà en cours est refusé ; les clics
-	// pendant une transition sont, eux, déjà bloqués par SetInputLocked.
+	// Pas de test de bInputLocked ici : seul un lancement déjà en cours est refusé ; les clics pendant une
+	// transition sont, eux, déjà bloqués par SetInputLocked. Une boîte de confirmation appelle ce lancement
+	// avant de se refermer et reste alors affichée sous le fondu (UConfirmDialogScreen::Resolve).
 	if (bLaunching || !OpenAction)
 	{
 		return;
