@@ -1,5 +1,6 @@
 // Écrans du menu principal, empilés par UMainMenuRootWidget :
-//   UMainMenuScreen (Jouer / Réglages / Quitter), ULevelSelectScreen (cartes de niveau),
+//   UMainMenuScreen (Jouer / Réglages / Quitter), UPlayModeScreen (Campagne / Mode libre),
+//   ULevelSelectScreen (cartes des niveaux de la campagne),
 //   USettingsScreen (audio, vidéo, jeu), UConfirmDialogScreen (confirmation, avec compte à rebours optionnel).
 // Arbres UMG construits en C++ (même technique que UTutorialPanelWidget).
 
@@ -98,6 +99,9 @@ class FIH2_API ULevelCardWidget : public UMenuButtonWidget
 public:
 	void SetupCard(const FLevelCatalogEntry& Entry, ELevelCardState State, int32 DisplayIndex);
 
+	/** Remplace le texte d'état posé par SetupCard (ex. « Verrouillé : termine le tutoriel », « Débloqué ! »). */
+	void SetStateLabel(const FText& Label, const FLinearColor& Color);
+
 protected:
 	virtual UWidget* BuildContent() override;
 	virtual FVector2D GetDefaultSize() const override;
@@ -145,6 +149,41 @@ private:
 
 	UPROPERTY(Transient)
 	TObjectPtr<UTextBlock> HeadingText;
+};
+
+// ====================================================================== Choix du mode (bouton « Jouer »)
+
+/**
+ * Deux cartes : Campagne (toujours ouverte, mène au sélecteur de niveaux) et Mode libre (entrée bIsFreeMode du
+ * catalogue, verrouillée tant que le tutoriel n'est pas complété). Au retour d'un tutoriel réussi pour la première
+ * fois, la carte du mode libre joue une animation de déblocage.
+ */
+UCLASS()
+class FIH2_API UPlayModeScreen : public UMenuScreenWidget
+{
+	GENERATED_BODY()
+
+public:
+	virtual void OnScreenShown() override;
+
+protected:
+	virtual void BuildScreen() override;
+
+private:
+	void RebuildCards();
+	void PlayFreeModeUnlock(const FLevelCatalogEntry& Entry);
+
+	UPROPERTY(Transient)
+	TObjectPtr<UHorizontalBox> CardRow;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UMenuButtonWidget> BackButton;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> HeadingText;
+
+	UPROPERTY(Transient)
+	TObjectPtr<ULevelCardWidget> FreeModeCard;
 };
 
 // ====================================================================== Réglages

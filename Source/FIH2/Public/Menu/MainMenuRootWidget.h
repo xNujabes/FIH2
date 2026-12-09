@@ -30,7 +30,7 @@ public:
 	/** Instance (créée au besoin) de l'écran de cette classe, sans l'afficher. */
 	UMenuScreenWidget* GetOrCreateScreen(TSubclassOf<UMenuScreenWidget> ScreenClass);
 
-	/** Bouton « Jouer » : tutoriel direct tant qu'il n'est pas complété, sinon sélecteur de niveau. */
+	/** Bouton « Jouer » : ouvre le choix du mode (Campagne / Mode libre). */
 	void RequestPlay();
 
 	/** Bouton « Quitter » : demande confirmation. */

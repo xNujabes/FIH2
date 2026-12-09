@@ -37,6 +37,19 @@ const FLevelCatalogEntry* ULevelCatalog::FindTutorialEntry() const
 	return Best;
 }
 
+const FLevelCatalogEntry* ULevelCatalog::FindFreeModeEntry() const
+{
+	const FLevelCatalogEntry* Best = nullptr;
+	for (const FLevelCatalogEntry& Entry : Entries)
+	{
+		if (Entry.bIsFreeMode && !Entry.Map.IsNull() && (!Best || Entry.SortOrder < Best->SortOrder))
+		{
+			Best = &Entry;
+		}
+	}
+	return Best;
+}
+
 TArray<FLevelCatalogEntry> ULevelCatalog::GetSortedEntries() const
 {
 	TArray<FLevelCatalogEntry> Sorted = Entries;

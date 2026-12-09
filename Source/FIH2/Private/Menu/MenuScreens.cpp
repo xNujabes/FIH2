@@ -30,6 +30,12 @@ namespace
 {
 	const FName EnterChannel(TEXT("Enter"));
 	const FName FloatChannel(TEXT("Float"));
+	/** Canal de l'animation de déblocage du mode libre (indépendant de l'entrée et du survol). */
+	const FName UnlockChannel(TEXT("Unlock"));
+	/** Pause [s] entre la fin de la cascade d'entrée et l'animation de déblocage. Valeur d'interface. */
+	constexpr float FreeModeUnlockPause = 0.4f;
+	/** Agrandissement de la carte au déblocage. Valeur d'interface. */
+	constexpr float FreeModeUnlockScale = 1.12f;
 	/** Canal du message d'état des réglages (indépendant de l'entrée de l'écran). */
 	const FName StatusChannel(TEXT("Status"));
 
@@ -363,6 +369,15 @@ void ULevelCardWidget::SetupCard(const FLevelCatalogEntry& Entry, ELevelCardStat
 	}
 }
 
+void ULevelCardWidget::SetStateLabel(const FText& Label, const FLinearColor& Color)
+{
+	if (StateText)
+	{
+		StateText->SetText(Label);
+		StateText->SetColorAndOpacity(FSlateColor(Color));
+	}
+}
+
 // ====================================================================== Sélecteur de niveau
 
 void ULevelSelectScreen::BuildScreen()
@@ -379,7 +394,7 @@ void ULevelSelectScreen::BuildScreen()
 		ColumnSlot->SetVerticalAlignment(VAlign_Center);
 	}
 
-	HeadingText = FIH2Menu::MakeText(WidgetTree, LOCTEXT("LevelSelectHeading", "Choisir un niveau"), Theme.HeadingFontSize, Theme.TextColor, true, TEXT("HeadingText"));
+	HeadingText = FIH2Menu::MakeText(WidgetTree, LOCTEXT("LevelSelectHeading", "Campagne"), Theme.HeadingFontSize, Theme.TextColor, true, TEXT("HeadingText"));
 	AddTextShadow(HeadingText);
 	if (UVerticalBoxSlot* HeadingSlot = Column->AddChildToVerticalBox(HeadingText))
 	{
@@ -427,6 +442,11 @@ void ULevelSelectScreen::RebuildCards()
 		int32 DisplayIndex = 1;
 		for (const FLevelCatalogEntry& Entry : Catalog->GetSortedEntries())
 		{
+			// Campagne : ni le mode libre (choix du mode), ni les cartes d'annonce « Bientôt ».
+			if (Entry.bIsFreeMode || Entry.bComingSoon)
+			{
+				continue;
+			}
 			const ELevelCardState State = Progression->GetLevelState(Entry);
 			ULevelCardWidget* Card = WidgetTree->ConstructWidget<ULevelCardWidget>(ULevelCardWidget::StaticClass());
 			Card->SetupCard(Entry, State, DisplayIndex++);
@@ -455,6 +475,171 @@ void ULevelSelectScreen::RebuildCards()
 void ULevelSelectScreen::OnScreenShown()
 {
 	// Les états (disponible / verrouillé / terminé) sont relus à chaque affichage.
+	RebuildCards();
+	PlayStagger(FVector2D(0.f, UMenuTheme::Get().EntryOffset));
+}
+
+// ====================================================================== Choix du mode
+
+void UPlayModeScreen::BuildScreen()
+{
+	const UMenuTheme& Theme = UMenuTheme::Get();
+
+	UOverlay* RootOverlay = WidgetTree->ConstructWidget<UOverlay>(UOverlay::StaticClass(), TEXT("Root"));
+	WidgetTree->RootWidget = RootOverlay;
+
+	UVerticalBox* Column = WidgetTree->ConstructWidget<UVerticalBox>(UVerticalBox::StaticClass(), TEXT("Column"));
+	if (UOverlaySlot* ColumnSlot = RootOverlay->AddChildToOverlay(Column))
+	{
+		ColumnSlot->SetHorizontalAlignment(HAlign_Center);
+		ColumnSlot->SetVerticalAlignment(VAlign_Center);
+	}
+
+	HeadingText = FIH2Menu::MakeText(WidgetTree, LOCTEXT("PlayModeHeading", "Jouer"), Theme.HeadingFontSize, Theme.TextColor, true, TEXT("HeadingText"));
+	AddTextShadow(HeadingText);
+	if (UVerticalBoxSlot* HeadingSlot = Column->AddChildToVerticalBox(HeadingText))
+	{
+		HeadingSlot->SetHorizontalAlignment(HAlign_Center);
+		HeadingSlot->SetPadding(FMargin(0.f, 0.f, 0.f, Theme.CardSpacing));
+	}
+
+	CardRow = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("CardRow"));
+	if (UVerticalBoxSlot* RowSlot = Column->AddChildToVerticalBox(CardRow))
+	{
+		RowSlot->SetHorizontalAlignment(HAlign_Center);
+	}
+
+	BackButton = MakeButton(LOCTEXT("Back", "Retour"), false, TEXT("BackButton"));
+	if (UVerticalBoxSlot* BackSlot = Column->AddChildToVerticalBox(BackButton))
+	{
+		BackSlot->SetHorizontalAlignment(HAlign_Center);
+		BackSlot->SetPadding(FMargin(0.f, Theme.CardSpacing, 0.f, 0.f));
+	}
+	BackButton->OnClicked.AddWeakLambda(this, [this]() { HandleBack(); });
+}
+
+void UPlayModeScreen::RebuildCards()
+{
+	if (!CardRow)
+	{
+		return;
+	}
+	const UMenuTheme& Theme = UMenuTheme::Get();
+	CardRow->ClearChildren();
+	StaggerWidgets.Reset();
+	StaggerWidgets.Add(HeadingText.Get());
+	FreeModeCard = nullptr;
+
+	auto AddCard = [this, &Theme](ULevelCardWidget* Card)
+	{
+		if (UHorizontalBoxSlot* CardSlot = CardRow->AddChildToHorizontalBox(Card))
+		{
+			CardSlot->SetPadding(FMargin(Theme.CardSpacing * 0.5f));
+		}
+		StaggerWidgets.Add(Card);
+	};
+
+	// Campagne : toujours ouverte, elle mène au sélecteur de niveaux (au début, le tutoriel seul).
+	FLevelCatalogEntry Campaign;
+	Campaign.Id = TEXT("Campaign");
+	Campaign.DisplayName = LOCTEXT("CampaignName", "Campagne");
+	Campaign.Description = LOCTEXT("CampaignDescription", "Les niveaux un par un, du tutoriel aux défis de l'écosystème.");
+	ULevelCardWidget* CampaignCard = WidgetTree->ConstructWidget<ULevelCardWidget>(ULevelCardWidget::StaticClass());
+	CampaignCard->SetupCard(Campaign, ELevelCardState::Available, 1);
+	CampaignCard->SetStateLabel(LOCTEXT("CampaignState", "Choisir un niveau"), Theme.FocusOutlineColor);
+	CampaignCard->OnClicked.AddWeakLambda(this, [this]()
+	{
+		if (UMainMenuRootWidget* RootWidget = GetRoot()) { RootWidget->PushScreen(ULevelSelectScreen::StaticClass()); }
+	});
+	AddCard(CampaignCard);
+	DefaultFocus = CampaignCard->GetFocusTarget();
+
+	// Mode libre : l'entrée bIsFreeMode du catalogue (absente = pas de carte).
+	UFIH2ProgressionSubsystem* Progression = UFIH2ProgressionSubsystem::Get(this);
+	const ULevelCatalog* Catalog = Progression ? Progression->GetCatalog() : nullptr;
+	const FLevelCatalogEntry* FreeEntry = Catalog ? Catalog->FindFreeModeEntry() : nullptr;
+	if (FreeEntry)
+	{
+		const FLevelCatalogEntry Entry = *FreeEntry;
+		ELevelCardState State = Progression->GetLevelState(Entry);
+		if (State == ELevelCardState::Completed)
+		{
+			State = ELevelCardState::Available; // le mode libre n'a pas de victoire : jamais « terminé »
+		}
+		const bool bPlayUnlock = State == ELevelCardState::Available && Progression->ConsumeFreeModeUnlockAnimation();
+
+		FreeModeCard = WidgetTree->ConstructWidget<ULevelCardWidget>(ULevelCardWidget::StaticClass());
+		// Animation de déblocage : la carte arrive verrouillée, puis se débloque sous les yeux du joueur.
+		FreeModeCard->SetupCard(Entry, bPlayUnlock ? ELevelCardState::Locked : State, 2);
+		if (State == ELevelCardState::Locked || bPlayUnlock)
+		{
+			FreeModeCard->SetStateLabel(LOCTEXT("FreeModeLocked", "Verrouillé : termine le tutoriel"), Theme.LockedColor);
+		}
+		FreeModeCard->OnClicked.AddWeakLambda(this, [this, Entry]()
+		{
+			if (UMainMenuRootWidget* RootWidget = GetRoot()) { RootWidget->LaunchLevel(Entry); }
+		});
+		AddCard(FreeModeCard);
+
+		if (bPlayUnlock)
+		{
+			PlayFreeModeUnlock(Entry);
+		}
+	}
+	StaggerWidgets.Add(BackButton.Get());
+}
+
+void UPlayModeScreen::PlayFreeModeUnlock(const FLevelCatalogEntry& Entry)
+{
+	ULevelCardWidget* Card = FreeModeCard.Get();
+	if (!Card)
+	{
+		return;
+	}
+	UMenuTweenSubsystem* Tweens = UMenuTweenSubsystem::Get(this);
+	if (!Tweens)
+	{
+		Card->SetupCard(Entry, ELevelCardState::Available, 2);
+		return;
+	}
+	const UMenuTheme& Theme = UMenuTheme::Get();
+	TWeakObjectPtr<ULevelCardWidget> WeakCard(Card);
+
+	// 1) La carte grossit une fois la cascade d'entrée finie (titre, 2 cartes, bouton Retour).
+	FMenuTweenSpec Grow;
+	Grow.Delay = EntryDelay + Theme.EntryDuration + Theme.StaggerDelay * StaggerWidgets.Num() + FreeModeUnlockPause;
+	Grow.Duration = 0.35f;
+	Grow.Ease = EMenuEase::OutCubic;
+	Grow.ToScale = FVector2D(FreeModeUnlockScale, FreeModeUnlockScale);
+	// 2) Au sommet : elle passe « Débloqué », prend le focus et revient à sa taille avec un léger rebond.
+	Grow.OnFinished = [WeakCard, Entry]()
+	{
+		ULevelCardWidget* UnlockedCard = WeakCard.Get();
+		if (!UnlockedCard)
+		{
+			return;
+		}
+		UnlockedCard->SetupCard(Entry, ELevelCardState::Available, 2);
+		UnlockedCard->SetStateLabel(LOCTEXT("FreeModeUnlocked", "● Débloqué !"), UMenuTheme::Get().CompletedColor);
+		if (UWidget* FocusTarget = UnlockedCard->GetFocusTarget())
+		{
+			FocusTarget->SetFocus();
+		}
+		if (UMenuTweenSubsystem* SettleTweens = UMenuTweenSubsystem::Get(UnlockedCard))
+		{
+			FMenuTweenSpec Settle;
+			Settle.Duration = 0.45f;
+			Settle.Ease = EMenuEase::OutBack;
+			Settle.ToScale = FVector2D(1.f, 1.f);
+			SettleTweens->Play(UnlockedCard, Settle, UnlockChannel);
+		}
+	};
+	Tweens->Play(Card, Grow, UnlockChannel);
+}
+
+void UPlayModeScreen::OnScreenShown()
+{
+	// États relus à chaque affichage (le mode libre se débloque en finissant le tutoriel).
 	RebuildCards();
 	PlayStagger(FVector2D(0.f, UMenuTheme::Get().EntryOffset));
 }

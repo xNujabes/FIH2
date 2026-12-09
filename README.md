@@ -100,10 +100,12 @@ Game rules live in **subsystems**, not in actors placed in the level. The entity
 ## Game Flow
 
 1.  **Main menu (`M_MainMenu`).** A living tank plays in the background: fish from `DA_MenuAmbient`, with the ecosystem in "ambient" mode (no defeat, no starvation, no reproduction, no asphyxia). The camera drifts slowly and follows the mouse with a light parallax.
-2.  **Play.** While the tutorial is not completed, "Play" launches it directly. Afterwards it opens the level select, whose cards are Available, Locked or Completed.
+2.  **Play.** "Play" opens the mode choice (`UPlayModeScreen`): **Campaign**, always open, leads to the level select (campaign levels only; free mode and "Coming soon" cards are hidden, so at first only the tutorial); **Free mode** is locked until the tutorial is completed.
 3.  **Level 1 (`Main`).** The tutorial starts automatically. The HUD shows the three stress bars (pollution, oxygen, hunger), the global gauge, the population, the timer and a defeat warning.
 4.  **End of level.** The HUD shows the result and its reason, with a "Back to menu" button. The progression is saved before the menu opens.
 5.  **Progression.** Winning the tutorial without "Skip" marks the tutorial and its level as completed in the save.
+6.  **Return after a level.** The HUD's "Back to menu" after a win or a loss reopens the mode choice instead of the main screen. The first time the tutorial is completed, the free mode card plays an unlock animation there.
+7.  **Free mode (US-46).** A catalogue entry flagged `bIsFreeMode` that reuses the `Main` map with its own `ULevelConfig` (no tutorial, no timed objective, a limited inventory). It requires the tutorial (`RequiredLevelId`). Gauge and extinction defeats stay active; there is no victory. Several entries can share a map: the level select tells `UFIH2ProgressionSubsystem::SetLaunchedLevel` which entry was launched, and "Restart" keeps it.
 
 The **settings screen** has three sections, with "Reset" and "Apply" buttons:
 
@@ -337,6 +339,17 @@ The interaction loop is built around direct physics manipulation with the mouse:
 *   A light object (mass ≤ 50) follows the cursor at full stiffness. A heavier one is proportionally softer, down to 10 %.
 *   Spawning: `WBP_SpawnEntities` lists the rows of `DT_EntitySpawnable` (fish, kelp, sand, stone) and spawns the chosen class. The same widget holds the selection panel and its loupe button.
 
+### Limited Inventory (US-45)
+
+*   **Data:** `ULevelConfig::Inventory` lists what the player may place in the level (`FInventoryEntry`: Id, name, actor class, quantity, icon, optional preview mesh and scale). An empty list means no inventory panel (the tutorial has none).
+*   **`UInventorySubsystem` (World):** reads the list once and keeps the remaining quantities. An item is counted only when it is placed, and a placed item never goes back to the inventory. Fish born in the tank (eggs, fry) never use the inventory.
+*   **`UInventoryPanelWidget`:** bottom-centre panel built in C++, one button per entry with its remaining quantity, greyed out at 0. Created by `AMouseController` only when the level has an inventory.
+*   **Taking and placing (`AMouseController`):**
+    *   Pressing a button spawns an `AInventoryPreviewActor` under the cursor: static meshes only, no collision, physics, AI or tick, so the item stays inert while held and the simulation ignores it.
+    *   Click then release on the button: the item stays held and the next click in the tank places it. Press, drag into the tank and release: the item is placed where it is dropped. Clicking the held item's button again, or dragging back onto the panel, puts it back.
+    *   The mouse wheel changes the distance, as when dragging. Opening the pause menu puts the held item back.
+    *   Placing spawns the real actor at the preview's location, which starts living at once (a kelp anchors and grows, a fish swims), then `UInventorySubsystem::Consume` counts it.
+
 ---
 
 ## Physics Systems
@@ -387,6 +400,7 @@ Two custom collision profiles and channels are defined in `DefaultEngine.ini`:
 | `DA_TutorialSequence` | `UTutorialSequence` | Tutorial steps, messages, conditions |
 | `DA_MenuAmbient` | `UMenuAmbientConfig` | Menu background population |
 | `DT_EntitySpawnable` | `ST_Entities` rows | Entities offered in the spawn panel |
+| `ULevelConfig::Inventory` | `FInventoryEntry` rows | Items the player can place in a level, with their quantities |
 | `BP_Fish` class defaults | `FFishReproductionSettings` | Breeding, egg and fry of the species |
 | Project Settings > Game > FIH2 | `UFIH2ProjectSettings` | Save slot, catalogue, menu map, theme, audio routing, default settings |
 

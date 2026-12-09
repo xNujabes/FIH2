@@ -150,8 +150,7 @@ void UFIH2ProgressionSubsystem::NotifyTutorialFinished(const UObject* WorldConte
 
 	// Le niveau qui porte le tutoriel est marqué complété lui aussi (carte ● du sélecteur).
 	const UWorld* World = GEngine ? GEngine->GetWorldFromContextObject(WorldContext, EGetWorldErrorMode::ReturnNull) : nullptr;
-	const ULevelCatalog* Catalog = GetCatalog();
-	const FLevelCatalogEntry* Entry = Catalog ? Catalog->FindEntryForWorld(World) : nullptr;
+	const FLevelCatalogEntry* Entry = FindEntryForWorld(World);
 	if (Entry && !Entry->Id.IsNone())
 	{
 		SaveData->CompletedLevelIds.AddUnique(Entry->Id);
@@ -161,14 +160,14 @@ void UFIH2ProgressionSubsystem::NotifyTutorialFinished(const UObject* WorldConte
 	if (!bWasCompleted)
 	{
 		UE_LOG(LogFIH2Progression, Log, TEXT("Tutoriel complété."));
+		bFreeModeUnlockPending = true; // joué au prochain affichage du choix du mode
 	}
 	OnProgressionChanged.Broadcast();
 }
 
 void UFIH2ProgressionSubsystem::NotifyLevelWon(const UWorld* World)
 {
-	const ULevelCatalog* Catalog = GetCatalog();
-	const FLevelCatalogEntry* Entry = Catalog ? Catalog->FindEntryForWorld(World) : nullptr;
+	const FLevelCatalogEntry* Entry = FindEntryForWorld(World);
 	// Un niveau tutoriel n'est complété que par NotifyTutorialFinished (qui connaît le « Passer »).
 	if (Entry && !Entry->bIsTutorial)
 	{
@@ -201,14 +200,56 @@ ULevelCatalog* UFIH2ProgressionSubsystem::GetCatalog() const
 
 ULevelConfig* UFIH2ProgressionSubsystem::FindLevelConfigForWorld(const UWorld* World) const
 {
-	const ULevelCatalog* Catalog = GetCatalog();
-	const FLevelCatalogEntry* Entry = Catalog ? Catalog->FindEntryForWorld(World) : nullptr;
+	const FLevelCatalogEntry* Entry = FindEntryForWorld(World);
 	return Entry ? Entry->LevelConfig.LoadSynchronous() : nullptr;
+}
+
+void UFIH2ProgressionSubsystem::SetLaunchedLevel(FName LevelId)
+{
+	LaunchedLevelId = LevelId;
+}
+
+const FLevelCatalogEntry* UFIH2ProgressionSubsystem::FindEntryForWorld(const UWorld* World) const
+{
+	const ULevelCatalog* Catalog = GetCatalog();
+	if (!Catalog || !World || !World->GetOutermost())
+	{
+		return nullptr;
+	}
+	// Entrée lancée depuis le menu, si elle correspond bien à la carte ouverte.
+	if (const FLevelCatalogEntry* Launched = Catalog->FindEntry(LaunchedLevelId))
+	{
+		const FString WorldPackage = UWorld::RemovePIEPrefix(World->GetOutermost()->GetName());
+		if (!Launched->Map.IsNull() && Launched->Map.ToSoftObjectPath().GetLongPackageName() == WorldPackage)
+		{
+			return Launched;
+		}
+	}
+	// Lancement direct de la carte (éditeur) : première entrée de cette carte dans le catalogue.
+	return Catalog->FindEntryForWorld(World);
+}
+
+bool UFIH2ProgressionSubsystem::ConsumeOpenPlayModeOnMenu()
+{
+	const bool bOpen = bOpenPlayModeOnMenu;
+	bOpenPlayModeOnMenu = false;
+	return bOpen;
+}
+
+bool UFIH2ProgressionSubsystem::ConsumeFreeModeUnlockAnimation()
+{
+	const bool bPending = bFreeModeUnlockPending;
+	bFreeModeUnlockPending = false;
+	return bPending;
 }
 
 void UFIH2ProgressionSubsystem::ReturnToMainMenu(const UObject* WorldContextObject)
 {
 	SaveNow();
+	// Fin de niveau (victoire ou défaite, bouton du HUD) : retour sur le choix du mode, pas sur l'écran principal.
+	// Depuis la pause, la partie est encore en cours : retour normal à l'écran principal.
+	const UEcosystemSubsystem* Ecosystem = UEcosystemSubsystem::Get(WorldContextObject);
+	bOpenPlayModeOnMenu = Ecosystem && Ecosystem->GetGameState() != EEcosystemState::Playing;
 	const TSoftObjectPtr<UWorld>& MenuMap = UFIH2ProjectSettings::Get()->MainMenuMap;
 	if (MenuMap.IsNull())
 	{

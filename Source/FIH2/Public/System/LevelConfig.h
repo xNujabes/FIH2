@@ -7,6 +7,7 @@
 
 #include "CoreMinimal.h"
 #include "Engine/DataAsset.h"
+#include "System/InventoryTypes.h"
 #include "LevelConfig.generated.h"
 
 class UTutorialSequence;
@@ -145,6 +146,15 @@ public:
 	/** MAX_POISSONS_TOTAL : garde-fou de performance (adultes + alevins + œufs). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Reproduction", meta = (ClampMin = "2"))
 	int32 MaxFishTotal = 40;
+
+	// ---------------------------------------------------------------- Inventaire limité (US-45)
+	/**
+	 * Objets et entités que le joueur peut poser dans ce niveau, chacun en quantité limitée.
+	 * Vide = pas de panneau d'inventaire (le tutoriel n'introduit aucun objet ajoutable).
+	 * Même format pour les niveaux et le mode libre (US-46) : changer la liste ne demande aucun code.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Inventory", meta = (TitleProperty = "Id"))
+	TArray<FInventoryEntry> Inventory;
 
 	// ---------------------------------------------------------------- Debug
 	/** Affiche l'état de l'écosystème en texte à l'écran (retiré des builds Shipping). */

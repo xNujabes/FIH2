@@ -50,9 +50,16 @@ struct FLevelCatalogEntry
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Level")
 	bool bIsTutorial = false;
 
-	/** Carte d'annonce : toujours verrouillée, affichée « Bientôt ». */
+	/** Carte d'annonce : toujours verrouillée, affichée « Bientôt ». Masquée dans la campagne. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Level")
 	bool bComingSoon = false;
+
+	/**
+	 * Entrée du mode libre (US-46) : proposée dans le choix « Campagne / Mode libre » du bouton Jouer,
+	 * jamais dans la liste des niveaux de la campagne. Verrouillée via RequiredLevelId (l'Id du tutoriel).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Level")
+	bool bIsFreeMode = false;
 };
 
 UCLASS(BlueprintType)
@@ -71,6 +78,9 @@ public:
 
 	/** Première entrée marquée bIsTutorial, dans l'ordre d'affichage. */
 	const FLevelCatalogEntry* FindTutorialEntry() const;
+
+	/** Première entrée marquée bIsFreeMode avec une carte, dans l'ordre d'affichage (nullptr si aucune). */
+	const FLevelCatalogEntry* FindFreeModeEntry() const;
 
 	/** Copie triée par SortOrder (ordre du tableau conservé à égalité). */
 	TArray<FLevelCatalogEntry> GetSortedEntries() const;
