@@ -162,22 +162,30 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animation", meta = (ClampMin = "0"))
 	float IntroFadeDuration = 1.2f;
 
-	/** Changement d'écran : glissement + fondu. */
+	/**
+	 * Changement d'écran, en deux temps qui ne se chevauchent pas : l'écran quitté s'efface (ScreenExitDuration),
+	 * puis le nouvel écran entre (ScreenTransitionDuration). Total = somme des deux.
+	 */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animation", meta = (ClampMin = "0"))
-	float ScreenTransitionDuration = 0.35f;
+	float ScreenExitDuration = 0.15f;
+
+	/** Entrée du nouvel écran : glissement + fondu (après la sortie du précédent). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animation", meta = (ClampMin = "0"))
+	float ScreenTransitionDuration = 0.25f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animation", meta = (ClampMin = "0"))
 	float ScreenSlideDistance = 90.f;
 
 	/** Entrée en cascade : décalage entre deux éléments. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animation", meta = (ClampMin = "0"))
-	float StaggerDelay = 0.07f;
+	float StaggerDelay = 0.05f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animation", meta = (ClampMin = "0"))
-	float EntryDuration = 0.45f;
+	float EntryDuration = 0.35f;
 
+	/** Distance parcourue par chaque élément de la cascade (petite : les éléments ne se recouvrent pas). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animation", meta = (ClampMin = "0"))
-	float EntryOffset = 60.f;
+	float EntryOffset = 32.f;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Animation", meta = (ClampMin = "0"))
 	float HoverDuration = 0.12f;

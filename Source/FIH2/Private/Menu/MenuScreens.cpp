@@ -116,7 +116,7 @@ void UMenuScreenWidget::PlayStagger(const FVector2D& FromOffset)
 		}
 		FMenuTweenSpec Spec;
 		Spec.Duration = Theme.EntryDuration;
-		Spec.Delay = Theme.StaggerDelay * Order++;
+		Spec.Delay = EntryDelay + Theme.StaggerDelay * Order++;
 		Spec.Ease = EMenuEase::OutBack;
 		Spec.FromOpacity = 0.f;
 		Spec.ToOpacity = 1.f;

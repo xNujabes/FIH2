@@ -44,6 +44,9 @@ public:
 	/** Échap / bouton B. Renvoie true si l'écran a traité le retour. */
 	virtual bool HandleBack();
 
+	/** Attente avant la cascade d'entrée (posée par la racine : la sortie de l'écran précédent doit finir avant). */
+	void SetEntryDelay(float InDelay) { EntryDelay = InDelay; }
+
 protected:
 	virtual void BuildScreen() {}
 
@@ -58,6 +61,7 @@ protected:
 
 	TArray<TWeakObjectPtr<UWidget>> StaggerWidgets;
 	TWeakObjectPtr<UWidget> DefaultFocus;
+	float EntryDelay = 0.f;
 
 private:
 	TWeakObjectPtr<UMainMenuRootWidget> Root;

@@ -19,9 +19,21 @@ namespace FIH2Menu
 		Brush.DrawAs = ESlateBrushDrawType::RoundedBox;
 		Brush.TintColor = FSlateColor(Fill);
 		Brush.OutlineSettings.CornerRadii = FVector4(Radius, Radius, Radius, Radius);
-		Brush.OutlineSettings.Color = FSlateColor(Outline);
 		Brush.OutlineSettings.Width = OutlineWidth;
 		Brush.OutlineSettings.RoundingType = ESlateBrushRoundingType::FixedRadius;
+
+		// Par défaut, Slate dessine le contour à pleine opacité même quand le widget est en fondu (opacité 0) :
+		// pendant les transitions, les contours restaient visibles et se superposaient à l'écran suivant.
+		// bUseBrushTransparency fait suivre au contour l'opacité du widget, mais remplace aussi son alpha par celui
+		// du fond : on assombrit sa couleur d'autant pour garder le même rendu sur les fonds sombres du menu.
+		FLinearColor OutlineColor = Outline;
+		if (Outline.A > 0.f && Fill.A > 0.f)
+		{
+			Brush.OutlineSettings.bUseBrushTransparency = true;
+			const float AlphaRatio = FMath::Min(1.f, Outline.A / Fill.A);
+			OutlineColor = FLinearColor(Outline.R * AlphaRatio, Outline.G * AlphaRatio, Outline.B * AlphaRatio, Fill.A);
+		}
+		Brush.OutlineSettings.Color = FSlateColor(OutlineColor);
 		return Brush;
 	}
 

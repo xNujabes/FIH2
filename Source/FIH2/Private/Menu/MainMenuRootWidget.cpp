@@ -228,6 +228,9 @@ void UMainMenuRootWidget::TransitionScreens(UMenuScreenWidget* From, UMenuScreen
 
 	SetInputLocked(true);
 
+	// Les deux écrans ne s'animent jamais en même temps : l'entrée attend la fin de la sortie.
+	const float ExitDuration = (From && Tweens) ? Theme.ScreenExitDuration : 0.f;
+
 	if (From)
 	{
 		From->OnScreenHidden();
@@ -242,10 +245,11 @@ void UMainMenuRootWidget::TransitionScreens(UMenuScreenWidget* From, UMenuScreen
 		if (Tweens)
 		{
 			FMenuTweenSpec Out;
-			Out.Duration = Theme.ScreenTransitionDuration;
+			Out.Duration = ExitDuration;
 			Out.Ease = EMenuEase::InCubic;
 			Out.ToOpacity = 0.f;
-			Out.ToTranslation = -Slide;
+			// Sortie courte et discrète : surtout un fondu, le glissement marque juste le sens.
+			Out.ToTranslation = -Slide * 0.4f;
 			Out.OnFinished = HideFrom;
 			Tweens->Play(From, Out, ScreenChannel);
 		}
@@ -267,11 +271,14 @@ void UMainMenuRootWidget::TransitionScreens(UMenuScreenWidget* From, UMenuScreen
 	if (To)
 	{
 		To->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
+		// La cascade des éléments démarre avec l'entrée de l'écran, pas pendant la sortie du précédent.
+		To->SetEntryDelay(ExitDuration);
 		To->OnScreenShown();
 		if (Tweens)
 		{
 			FMenuTweenSpec In;
 			In.Duration = Theme.ScreenTransitionDuration;
+			In.Delay = ExitDuration; // l'opacité 0 de départ est posée tout de suite par Play
 			In.Ease = EMenuEase::OutCubic;
 			In.FromOpacity = 0.f;
 			In.ToOpacity = 1.f;
