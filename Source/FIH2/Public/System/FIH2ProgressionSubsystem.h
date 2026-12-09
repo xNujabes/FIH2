@@ -72,9 +72,31 @@ public:
 	/** Config d'écosystème du niveau dont World est la carte (nullptr = pas d'entrée ou pas de config). */
 	ULevelConfig* FindLevelConfigForWorld(const UWorld* World) const;
 
-	/** Enregistre puis ouvre la carte du menu principal. */
+	/**
+	 * Retient l'entrée du catalogue lancée depuis le menu (appelé par le sélecteur de niveau).
+	 * Plusieurs entrées peuvent partager une carte (le mode libre réutilise Main) : c'est elle qui départage.
+	 * Conservée pour « Recommencer », qui recharge la même carte.
+	 */
+	void SetLaunchedLevel(FName LevelId);
+
+	/**
+	 * Entrée du catalogue jouée dans World : l'entrée lancée si sa carte est celle de World, sinon la première
+	 * entrée de cette carte (lancement direct en éditeur). nullptr hors catalogue.
+	 */
+	const FLevelCatalogEntry* FindEntryForWorld(const UWorld* World) const;
+
+	/**
+	 * Enregistre puis ouvre la carte du menu principal.
+	 * En fin de niveau (victoire ou défaite), le menu s'ouvre directement sur le choix « Campagne / Mode libre ».
+	 */
 	UFUNCTION(BlueprintCallable, Category = "FIH2|Levels", meta = (WorldContext = "WorldContextObject"))
 	void ReturnToMainMenu(const UObject* WorldContextObject);
+
+	/** Le menu doit-il s'ouvrir sur le choix du mode ? (Lu une fois par le menu, puis remis à faux.) */
+	bool ConsumeOpenPlayModeOnMenu();
+
+	/** Le mode libre vient d'être débloqué (tutoriel complété) : l'animation de déblocage est à jouer, une fois. */
+	bool ConsumeFreeModeUnlockAnimation();
 
 	// ---------------------------------------------------------------- Réglages
 	UFUNCTION(BlueprintPure, Category = "FIH2|Settings")
@@ -117,6 +139,15 @@ private:
 	mutable TObjectPtr<ULevelCatalog> CachedCatalog;
 
 	bool bWarnedAudioNotWired = false;
+
+	/** Entrée lancée depuis le menu (None = lancement direct de la carte en éditeur). Non sauvegardée. */
+	FName LaunchedLevelId;
+
+	/** Retour au menu après une fin de niveau : ouvrir le choix du mode. Non sauvegardé. */
+	bool bOpenPlayModeOnMenu = false;
+
+	/** Tutoriel complété pour la première fois : animation de déblocage du mode libre en attente. Non sauvegardé. */
+	bool bFreeModeUnlockPending = false;
 
 	/**
 	 * Réglages modifiés en mémoire (pré-écoute des curseurs) sans écriture sur disque.

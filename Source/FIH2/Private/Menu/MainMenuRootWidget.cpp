@@ -115,6 +115,16 @@ void UMainMenuRootWidget::NativeConstruct()
 	if (UMenuScreenWidget* First = GetOrCreateScreen(GetInitialScreenClass()))
 	{
 		ScreenStack.Add(First);
+		// Retour d'une fin de niveau : le choix du mode s'ouvre au-dessus de l'écran principal (Retour y ramène).
+		UFIH2ProgressionSubsystem* Progression = UFIH2ProgressionSubsystem::Get(this);
+		if (GetInitialScreenClass() == UMainMenuScreen::StaticClass() && Progression && Progression->ConsumeOpenPlayModeOnMenu())
+		{
+			if (UMenuScreenWidget* PlayMode = GetOrCreateScreen(UPlayModeScreen::StaticClass()))
+			{
+				ScreenStack.Add(PlayMode);
+				First = PlayMode;
+			}
+		}
 		TransitionScreens(nullptr, First, true);
 	}
 
@@ -359,16 +369,8 @@ void UMainMenuRootWidget::RequestPlay()
 		return;
 	}
 
-	// Tutoriel jamais complété : on y va directement. Sinon, le joueur choisit son niveau.
-	if (!Progression->IsTutorialCompleted())
-	{
-		if (const FLevelCatalogEntry* Tutorial = Catalog->FindTutorialEntry())
-		{
-			LaunchLevel(*Tutorial);
-			return;
-		}
-	}
-	PushScreen(ULevelSelectScreen::StaticClass());
+	// Campagne (toujours ouverte) ou mode libre (débloqué par le tutoriel).
+	PushScreen(UPlayModeScreen::StaticClass());
 }
 
 void UMainMenuRootWidget::RequestQuit()
@@ -407,6 +409,11 @@ void UMainMenuRootWidget::LaunchLevel(const FLevelCatalogEntry& Entry)
 	if (Entry.Map.IsNull())
 	{
 		return;
+	}
+	// Plusieurs entrées peuvent partager une carte (mode libre sur Main) : la progression retient laquelle est jouée.
+	if (UFIH2ProgressionSubsystem* Progression = UFIH2ProgressionSubsystem::Get(this))
+	{
+		Progression->SetLaunchedLevel(Entry.Id);
 	}
 	TWeakObjectPtr<UMainMenuRootWidget> WeakThis(this);
 	const TSoftObjectPtr<UWorld> Map = Entry.Map;
