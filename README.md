@@ -4,202 +4,438 @@
 
 # 1. Short Technical Documentation
 
-## Overall Project Architecture
+## Game Overview
 
-**FIH2** is an interactive 3D aquatic sandbox prototype developed in Unreal Engine 5. The project is built around an aquarium ecosystem where players spawn, manipulate, and observe physical actors and autonomous aquatic life in real time. 
+**FIH2** is an aquarium ecosystem management game developed in Unreal Engine 5.8 with C++ and Blueprints. The player looks after a tank of fish, kelp and fruit and must keep it in balance:
 
-The architecture follows a hybrid design combining high-performance native C++ for core gameplay mechanics, AI pathing, physics handling, and interface contracts, alongside Unreal Engine Blueprints and UMG for UI presentation, visual configuration, and Behavior Tree asset orchestration.
+*   Fish get hungry over time and starve if nobody feeds them.
+*   Kelp grows, bears fruit, produces oxygen and cleans the water.
+*   Fruit that nobody eats falls, rots and pollutes the water.
+*   Well-fed fish lay eggs, which hatch into fry that grow into adults.
+
+The player acts with the mouse only: grab, drag and throw objects with physics, select an entity to read its state, and move the camera around the tank.
+
+### Current Status (December 2026)
+
+| Area | Status |
+|---|---|
+| Level 1: guided tutorial (`Main` map) | Playable from start to finish |
+| Main menu, level select, settings, save | Done |
+| Ecosystem simulation, reproduction, win / loss | Done |
+| Levels 2 and 3 | Listed as "Coming soon" in the level catalogue, no map yet |
+| Audio | Sound classes and sound mix only, no sound asset yet |
+| Predator fish | Empty class (`APredatorFish`), ignored by the simulation |
+
+---
+
+## Project Structure
 
 ```
-+-------------------------------------------------------------------------------+
-|                               GameModeSandbox                                 |
-+---------------------------------------+---------------------------------------+
-                                        |
-        +-------------------------------+-------------------------------+
-        |                                                               |
-        v                                                               v
-+-----------------------+                               +-----------------------+
-|   AMouseController    |                               |    AFishController    |
-| (BP_MouseController)  |                               |   (C_FishController)  |
-+-----------+-----------+                               +-----------+-----------+
-            |                                                       |
-            | Uses UPhysicsHandleComponent                          | Runs Behavior Tree
-            | & Deprojection Raycasts                               | (BT_Fish / BB_Fish)
-            v                                                       v
-+-----------------------+       Implements Interfaces   +-----------------------+
-|  AInanimate / AFood   |<==============================|         AFish         |
-| (PhysicsProxy / Mesh) |   IInteractable / IEatable    | (UFishSteeringMovement|
-+-----------------------+                               +-----------------------+
+Source/FIH2/
+├── Fish/          Fish pawn, egg, AI controller, predator stub
+│   └── AI/        Steering movement component, Behavior Tree tasks
+├── Inanimate/     Inanimate base class, kelp, sand, sand spawner, stone
+├── Bonus/         Food (kelp fruit)
+├── System/        Player controller, ecosystem, tutorial, progression, save, interfaces, events
+└── Menu/          Main menu: game mode, screens, widgets, theme, tweens, camera, level catalogue
+                   (each folder is split into Public/ and Private/)
+
+Content/
+├── Map/           M_MainMenu (startup map), Main (level 1), L_TestChaos (Chaos test map)
+├── Data/          DA_LevelCatalog, DA_LevelConfig_Tutorial, DA_TutorialSequence, DA_MenuAmbient,
+│                  DT_EntitySpawnable + ST_Entities
+├── Entities/      BP_Tank, BP_Fish, BP_FishEgg, BP_FishController, BT_Fish, BB_Fish,
+│                  BP_Kelp, BP_Food, GC_Food, BP_Sand, BP_Stone
+├── System/        BP_GameModeSandbox, BP_MainMenuGameMode, BP_MouseController, IA_* input actions, IMC_Sandbox
+├── UI/            WBP_EcosystemHUD, WBP_SpawnEntities, WBP_SpawnButton, icons
+├── Meshs/         SM_Fish_ConvictTang, SM_SeabedTank and their materials
+├── Material/      M_SelectionOverlay, M_Invisible
+├── Environnement/ Caustics material
+└── Audio/         SC_Master, SC_Music, SC_SFX, SMX_UserSettings
+
+SourceArt/         Blender and FBX sources (fish, seabed)
 ```
 
-### Core Architecture Breakdown:
-*   **Game Framework Foundation:** The experience is driven by `GameModeSandbox` (derived from `AGameModeBase`), configured as the primary startup game mode in `DefaultEngine.ini` (`/Game/System/GameModeSandbox.GameModeSandbox_C`). The primary level is `Main.umap`.
-*   **Player Input & Perspective:** Player interaction is managed by `AMouseController` (and its Blueprint child `BP_MouseController`), derived from `APlayerController`. Unlike standard character controllers, `AMouseController` directly leverages Unreal Engine's **Enhanced Input System** to orchestrate screen-to-world deprojection, mouse raycasting, and physical object manipulation using a 6-DOF physics handle.
-*   **Autonomous Agent Subsystem:** AI agents (`AFish`) are controlled by `AFishController` (derived from `AAIController`). Fish operate in full 3D volumetric space without standard 2D ground NavMesh constraints, navigating via custom 3D wander nodes and whisker-based steering physics components.
-*   **Data-Driven Spawning:** Spawning interactive elements is decoupled through Unreal Data Tables (`DT_EntitySpawnable`) and structures (`ST_Entities`), driven by runtime UMG widgets (`WBP_SpawnEntities`, `WBP_SpawnButton`).
+---
+
+## Overall Architecture
+
+Game rules live in **subsystems**, not in actors placed in the level. The entity classes (fish, kelp, food, egg) know almost nothing about the rules: the subsystems find them, read their state and react to their events.
+
+```
+                      UFIH2ProgressionSubsystem  (GameInstance: save, settings, level catalogue)
+                                         |
+              +--------------------------+---------------------------+
+              |                                                      |
+              v                                                      v
+     M_MainMenu                                             Main (level 1)
+     AMainMenuGameMode                                      BP_GameModeSandbox
+     AMainMenuPlayerController                              AMouseController + BP_Tank (camera pawn)
+     UMainMenuRootWidget (screen stack)                     WBP_EcosystemHUD, WBP_SpawnEntities
+     AMenuCameraRig                                         UTutorialSubsystem (World)
+              |                                                      |
+              +-------------> UEcosystemSubsystem (World) <----------+
+                              fixed-step simulation, win / loss
+                                         |
+                    reads state, lays eggs, hatches fry, kills fish
+                                         |
+        +-------------------+------------+--------------+-------------------+
+        v                   v                           v                   v
+      AFish  <---  AFishController (BT_Fish)          AKelp  --spawns-->  AFood        AFishEgg
+      UFishSteeringMovement                        (physics constraint)  (Chaos break)
+```
+
+*   **Maps and game modes:** the game starts on `M_MainMenu` (`GameDefaultMap`), whose `BP_MainMenuGameMode` overrides the global game mode. Playable levels use `BP_GameModeSandbox` (`GlobalDefaultGameMode`). The editor opens on `Main`.
+*   **Subsystems:**
+    *   `UEcosystemSubsystem` (`UTickableWorldSubsystem`): simulation, reproduction, win / loss.
+    *   `UTutorialSubsystem` (`UWorldSubsystem`): guided tutorial, driven by events only.
+    *   `UFIH2ProgressionSubsystem` (`UGameInstanceSubsystem`): save, player settings, level catalogue.
+    *   `UFIH2WorldBootSubsystem` (`UWorldSubsystem`): tells the progression subsystem when a world starts and when the ecosystem is won.
+    *   `UMenuTweenSubsystem`: UI animations for the menu.
+*   **Discovery of entities:** at world start the ecosystem finds the fish, kelp, fruit and eggs once (`TActorIterator`), then follows new ones through the world's actor-spawned event and their `OnEndPlay`.
+*   **Events:** systems communicate through native multicast delegates (`FGameplayEvents`, `FInteractableEvents`) instead of holding references to each other.
+
+---
+
+## Game Flow
+
+1.  **Main menu (`M_MainMenu`).** A living tank plays in the background: fish from `DA_MenuAmbient`, with the ecosystem in "ambient" mode (no defeat, no starvation, no reproduction, no asphyxia). The camera drifts slowly and follows the mouse with a light parallax.
+2.  **Play.** While the tutorial is not completed, "Play" launches it directly. Afterwards it opens the level select, whose cards are Available, Locked or Completed.
+3.  **Level 1 (`Main`).** The tutorial starts automatically. The HUD shows the three stress bars (pollution, oxygen, hunger), the global gauge, the population, the timer and a defeat warning.
+4.  **End of level.** The HUD shows the result and its reason, with a "Back to menu" button. The progression is saved before the menu opens.
+5.  **Progression.** Winning the tutorial without "Skip" marks the tutorial and its level as completed in the save.
+
+The **settings screen** has three sections, with "Reset" and "Apply" buttons:
+
+*   **Audio:** master, music and effects volume.
+*   **Video:** window mode, resolution, vertical sync, quality preset, frame rate limit. A window mode change asks for confirmation and reverts after a countdown.
+*   **Game:** camera sensitivity.
 
 ---
 
 ## Main Classes / Blueprints / Components
 
-### 1. Controllers & Core Gameplay
-*   **`AMouseController` / `BP_MouseController` (C++ / Blueprint):**
-    *   Subclasses `APlayerController`.
-    *   Configures viewport cursor states (`bShowMouseCursor = true`, `bEnableClickEvents = true`, `bEnableMouseOverEvents = true`).
-    *   Hosts a `UPhysicsHandleComponent` for grabbing and translating physics primitives.
-    *   Binds Enhanced Input actions (`ClickAction`, `01_InputMappingContext`) to handle mouse click, dragging, and release cycles via multi-channel raycasts.
-*   **`AFishController` / `C_FishController` (C++ / Blueprint):**
-    *   Subclasses `AAIController`.
-    *   Manages AI lifecycle and perception via `UAIPerceptionComponent` with an active `UAISenseConfig_Sight` sense (1500 unit sight radius, 180° peripheral angle).
-    *   Initializes the blackboard (`BB_Fish`) and behavior tree (`BT_Fish`), managing state switches between idling, food searching, and target tracking.
+### 1. Player and Camera
+*   **`AMouseController` / `BP_MouseController` (`APlayerController`):**
+    *   Enhanced Input: `IA_Click` (left mouse button) and `IA_Look` (mouse movement), mapped in `IMC_Sandbox`.
+    *   Hosts the `UPhysicsHandleComponent` used to grab and drag objects (see *Interaction System*).
+    *   **Selection:** the clicked interactable is highlighted with an overlay material (`M_SelectionOverlay`) on all its meshes. `OnSelectionChanged` and `OnSelectedInfoChanged` feed the info panel.
+    *   **Loupe:** `FocusOnSelection` moves the camera pawn's spring arm in front of the selected actor with an eased interpolation. `FocusOnActors` frames a group of actors for the tutorial.
+    *   `SetPersistentHighlight` lets the tutorial highlight actors without conflicting with the selection.
+*   **`BP_Tank` (Pawn):** the camera pawn and the tank itself.
+    *   Holds the spring arm and camera.
+    *   Handles `IA_Move`, `IA_EnableFreeCam` (right mouse button), `IA_Look` and `IA_Zoom` (mouse wheel). While dragging, the wheel calls `AdjustGrabDistance` instead of zooming.
+    *   Holds the water volume and the seabed mesh `SM_SeabedTank`, tagged `SupportSurface` so kelp can anchor to it.
 
-### 2. Pawns & Actors
-*   **`AFish` / `BP_Fish` (C++ / Blueprint):**
-    *   Subclasses `APawn` and implements the `IInteractable` interface.
-    *   Rooted by a `UStaticMeshComponent` simulating physics and a child `USphereComponent` ("Eat Sphere Collision") for proximity feeding.
-    *   Maintains internal metabolic states (`Hunger` clamped between `[0, 3]`, `bIsStimulated`) and notifies dependent systems via the dynamic multicast delegate `FOnHungerChangedDelegate`.
-*   **`AInanimate` (C++ Base Class):**
-    *   Abstract base class deriving from `AActor` and implementing `IInteractable`.
-    *   Provides standardized static mesh integration (`UStaticMeshComponent`) and interaction event foundations for non-living sandbox entities.
-*   **`AFood` / `BP_Food` (C++ / Blueprint):**
-    *   Subclasses `AInanimate` and implements `IBreakable` and `IEatable`.
-    *   Represents consumable entities for fish agents. Overrides `TriggerEat_Implementation` to increment fish hunger and remove itself from the world.
-    *   Contains a custom `UBoxComponent` (`FoodPhysicsProxy`) engineered as a physics handle attachment proxy.
-*   **`ASand` / `BP_Sand` (C++ / Blueprint):**
-    *   Subclasses `AInanimate`. Implements physics simulation on its root mesh to provide physical decor within the aquatic sandbox.
-*   **`Tank` (`Tank.uasset`):**
-    *   Static geometry and collision volume representing the glass aquarium. Contains the physical and perceptual bounds for water confinement and AI path clamping.
-*   **`BP_ActorDelete`:**
-    *   Utility trigger actor placed in the sandbox level to recycle and cleanly destroy dragged objects.
+### 2. Fish and AI
+*   **`AFish` / `BP_Fish` (`APawn`, `IInteractable`):**
+    *   Kinematic static mesh root (`SM_Fish_ConvictTang`): only `UFishSteeringMovement` moves it. While the player holds the fish, `SetHeldByPlayer` switches the body to physics.
+    *   Swimming animation in the material (`M_Fish`, World Position Offset). Each fish gets a random phase in Custom Primitive Data 0 so the school does not swim in sync.
+    *   `Hunger` is an integer from 0 to 3.
+        *   At `SatietyHunger` (3 by default) the fish is sated and refuses food.
+        *   `BP_Fish` lowers hunger on a timer and destroys the fish at 0 if `CanStarveToDeath()` allows it.
+    *   The "Eat Sphere Collision" overlap calls `IEatable::TriggerEat` on the food.
+    *   `GrowthProgress` (0 to 1) tracks a fry's growth. `FFishReproductionSettings` holds the species' breeding, egg and fry settings.
+*   **`AFishController` / `BP_FishController` (`AAIController`):**
+    *   `UAIPerceptionComponent` with a sight sense: 1500 radius, 1800 lose radius, 180° peripheral angle.
+    *   Runs `BT_Fish`. The Blueprint writes perceived fruit into the blackboard.
+*   **`BT_Fish` / `BB_Fish`:**
+    *   Blackboard keys: `TargetFood`, `TargetLocation`, `Hunger`, `WaterTankBounds`, `SelfActor`, `IsFleeing` (not used yet).
+    *   A hungry fish swims to a perceived fruit. Otherwise it wanders between random points in the tank, with waits in between.
+*   **`UFishSteeringMovement` (`UFloatingPawnMovement`):** turns the desired direction into safe movement.
+    *   Sweeps a sphere (`ProbeRadius` 40) up to `AvoidanceDistance` (300) along the desired direction, against `ObstacleObjectTypes` (`WorldStatic` by default).
+    *   If the way is blocked, it tests 8 whiskers around the desired direction and keeps the free one closest to the direction that slides along the obstacle.
+    *   A bonus for the side chosen on the previous frame (`AvoidanceStickiness`) stops the fish from flip-flopping in front of a wall.
+    *   Steering ramps up as the obstacle gets closer (`FullAvoidanceFraction`). Rotation uses `FMath::RInterpTo`.
+*   **`UBTT_FindRandomLocation`:** picks a random point within `SearchRadius` (1500) and `MaxZOffset` (500).
+    *   The point stays inside the tank volume (`WaterTankBounds`) and at least `MinHeightAboveGround` (150) above the seabed.
+    *   It keeps `ClearanceRadius` (60) of free space around the point and can require a clear path to it.
+*   **`UBTT_SwimToward`:** latent task with per-instance memory (`FSwimTaskMemory`).
+    *   Follows an actor or a location until `AcceptanceRadius` (100).
+    *   Fails on an optional `Timeout`, or when the fish covers less than `StuckMinDistance` in `StuckCheckTime`.
+*   **`AFishEgg` / `BP_FishEgg` (`AInanimate`):** egg laid by an adult.
+    *   The ecosystem drives the incubation. It pauses while the player holds the egg, and the egg dies if pollution is in the red zone.
+    *   The info panel shows the incubation progress.
+*   **`APredatorFish`:** empty subclass of `AFish`, kept for a future level.
 
-### 3. Custom AI & Movement Components
-*   **`UFishSteeringMovement` (C++ Component):**
-    *   Custom movement component deriving from `UFloatingPawnMovement`.
-    *   Executes obstacle avoidance and fluid orientation in 3D space by sampling raycast "whiskers" against `ECC_WorldStatic` geometry.
-*   **`UBTT_FindRandomLocation` (C++ Behavior Tree Task):**
-    *   Custom `UBTTaskNode` calculating safe 3D search points around the pawn, bounded within the aquarium volume defined by `WaterTankBoxCollisionActor`.
-*   **`UBTT_SwimToward` (C++ Behavior Tree Task):**
-    *   Latent `UBTTaskNode` with per-instance memory (`FSwimTaskMemory`). Drives pawn movement towards dynamic targets (food actors) or static locations using `UFishSteeringMovement`.
+### 3. Plants, Food and Decor
+*   **`AInanimate` (abstract):** `AActor` + `IInteractable` with a static mesh root. Base of every non-living entity.
+*   **`AKelp` / `BP_Kelp`:**
+    *   **Growth:** grows from `InitialScale` to `MatureScale` in `GrowthDuration` (20 s by default).
+    *   **Fruit:** once mature, it bears fruit (`AFood`) on sockets or offsets, one every `SpawnInterval` (10 s), up to `MaxFruitCount` (3).
+    *   **Anchoring:** a physics constraint holds it to a support surface (a component tagged `SupportSurface`, or an actor implementing `ISupportSurface`). An upright spring keeps it standing.
+    *   **Uprooting:** pulling a grabbed kelp builds up strain. Above `DetachStrainThreshold` for `DetachHoldTime` it is uprooted. After release it tries to anchor again (`ReattachRetryDelay`).
+    *   **Spawn placement:** when it spawns, it traces down and is placed directly on the seabed. A body falling onto a slope could go through triangle collision.
+*   **`AFood` / `BP_Food` (`IBreakable`, `IEatable`):**
+    *   **Components:** a `UBoxComponent` physics proxy as root, a Chaos `UGeometryCollectionComponent` (`GC_Food`), and an AI perception stimuli source.
+    *   **Lifecycle:**
+        1.  *Growing* on the kelp (10 s).
+        2.  *FullyGrown*: registered to AI sight and grabbable. It falls off on its own after 30 s.
+        3.  *Detached*: falls.
+        4.  *Decaying*: starts when it lands (or 15 s after detaching, as a fallback) and pollutes. The fruit is destroyed 15 s later.
+    *   **Eating:** a fish restores its hunger, `FGameplayEvents::OnFishAte` fires, and the fruit breaks into Chaos fragments before being removed. A sated fish does not eat.
+*   **`ASand` / `BP_Sand`, `AStone` / `BP_Stone`:** simple physics props.
+*   **`ASandSpawner`:** spawns the sand grains at runtime on a non-overlapping grid, traces the ground under each cell and skips blocked cells.
 
-### 4. Interfaces
-*   **`IInteractable` (`UInteractable`):** Declares `OnHover`, `OnGrab`, `OnDropped`, and `OnThrown(FVector ThrowVelocity)`.
-*   **`IBreakable` (`UBreakable`):** Declares `TriggerBreak(AActor* BreakInstigator, FVector HitLocation, float DamageAmount)`.
-*   **`IEatable` (`UEatable`):** Declares `TriggerEat(AActor* EatInstigator, FVector HitLocation, float DamageAmount)`.
+### 4. Simulation and Tutorial
+*   **`UEcosystemSubsystem`:** see *Ecosystem Simulation*.
+*   **`ULevelConfig` (Data Asset):** every gameplay value of a level: mission, gauge, pollution, oxygen, hunger, reproduction, debug.
+*   **`UTutorialSubsystem`, `UTutorialSequence`, `UTutorialPanelWidget`:** see *Guided Tutorial*.
+
+### 5. Menu, Progression and Save
+*   **`UFIH2ProgressionSubsystem`:**
+    *   Loads or creates the save slot `FIH2_Profile` (`UFIH2SaveGame`, format version 1). An unreadable file or an unknown version gives a fresh profile. Out-of-range values are clamped.
+    *   Stores the completed tutorial and levels, plus the audio and game settings. Video settings stay in `UGameUserSettings`.
+    *   Pushes the player's volumes through `SMX_UserSettings` at the start of every world.
+*   **`ULevelCatalog` (`DA_LevelCatalog`):** one entry per level card.
+    *   Fields: stable Id, name, description, thumbnail, map, `ULevelConfig`, sort order, required level, tutorial flag, "coming soon" flag.
+    *   Adding a level needs no code.
+*   **`UFIH2ProjectSettings` (Project Settings > Game > FIH2):** save slot, level catalogue, main menu map, menu theme, sound mix and sound classes, default player settings.
+    *   `bSkippedTutorialCountsAsCompleted` decides whether "Skip" still counts as completing the tutorial.
+*   **`AMainMenuGameMode` / `AMainMenuPlayerController`:**
+    *   No pawn; the view comes from `AMenuCameraRig`. Input is UI-only.
+    *   The player controller restores the game input mode before a level opens.
+*   **`UMainMenuRootWidget` and its screens:**
+    *   Screens: `UMainMenuScreen`, `ULevelSelectScreen` + `ULevelCardWidget`, `USettingsScreen` + `UMenuOptionRowWidget`, `UConfirmDialogScreen`.
+    *   The widget tree is built in C++, so no WBP is needed.
+    *   Screen stack with slide and fade transitions. Input is locked during transitions.
+    *   Launching a level fades to black and shows a loading indicator.
+*   **`UMenuTheme`:** palette, sizes and animation timings, with a "deep reef" style: night blue and turquoise, coral accent.
+*   **`UMenuTweenSubsystem`:** light UI tweens (opacity, translation, scale, rotation, easings including overshoot, endless loops).
+    *   A ticker is registered only while a tween runs.
+    *   Tweens use real time, so game pause and time dilation do not affect them.
+*   **`AMenuCameraRig`:** slow Lissajous drift, sway, and mouse parallax for the menu camera.
+*   **`UMenuAmbientConfig` (`DA_MenuAmbient`):** menu tank population (class, count, scale range) and spawn area.
+
+### 6. Interfaces and Events
+*   **`IInteractable`:** `OnHover`, `OnGrab`, `OnDropped`, `OnThrown(FVector)`, `GetName`, `GetDescription`, and `GetInfoProgress` (a progress bar for growth or incubation).
+*   **`IEatable`:** `TriggerEat(AActor*, FVector, float)` and `IsEdible()`.
+*   **`IBreakable`:** `TriggerBreak(AActor*, FVector, float)`.
+*   **`ISupportSurface`:** `CanSupportAttachment(AActor*, const FHitResult&)`.
+*   **`FInteractableEvents::OnInfoChanged`:** an interactable calls it when its displayed info changes. The controller listens only while something is selected.
+*   **`FGameplayEvents`:** `OnFishAte`, `OnActorSelected`, `OnActorReleased`, `OnFocusUsed`, `OnEggLaid`, `OnEggHatched`, `OnEggDied`.
+*   **Log categories** (`FIH2Log.h`): `LogKelp`, `LogFood`, `LogSand`. The ecosystem logs to `LogEcosystem`.
+
+---
+
+## Ecosystem Simulation
+
+`UEcosystemSubsystem` runs a fixed-step simulation (`SimTick`, 0.5 s), decoupled from the frame rate. Frame time is accumulated, with the accumulator capped at 5 s. The simulation starts only when at least one fish is tracked; predators are not counted.
+
+The numbers below are the defaults of `ULevelConfig` and `FFishReproductionSettings`. Each level and species can change them without recompiling.
+
+**Each step:**
+
+1.  **Counts:** adults, fry, starving fish (`Hunger` ≤ `StarvingHungerMax`, 0), mature kelp, rotting fruit.
+2.  **Pollution** (0–100):
+
+    $$\Delta P = \big(0.05 \cdot \text{rotting fruit} + 0.15 \cdot \text{corpses} - 0.03 - 0.02 \cdot \text{mature kelp}\big) \cdot dt$$
+
+    A fish that died of hunger or asphyxia leaves a "virtual corpse" that pollutes for 60 s.
+3.  **Oxygen** (0–100, starts at 90):
+
+    $$\Delta O = \big(0.3 + 0.12 \cdot \text{mature kelp} - 0.10 \cdot (\text{adults} + 0.5 \cdot \text{fry}) - 0.004 \cdot P\big) \cdot dt$$
+
+4.  **Asphyxia:** below 15 oxygen, each fish has a 2 % chance per second to die.
+5.  **Eggs:** incubate for 20 s (paused while the player holds them), die when pollution is in the red zone, then hatch into a fry.
+6.  **Stress and global gauge:**
+    *   Stress values: pollution = P, oxygen = 100 − O, hunger = percentage of starving fish.
+    *   Zones: green below 40, yellow below 70, red at 70 and above.
+    *   The global gauge D is a weighted average whose weights depend on each stress's zone (0.5 green, 1 yellow, 2 red):
+
+    $$D = \frac{\sum c_{zone} \cdot \text{stress}}{\sum c_{zone}}$$
+
+7.  **Reproduction:** each adult with `Hunger` ≥ 2, when there are at least 2 adults, lays an egg every 100 s ± 20 %.
+    *   The timer slows down as the gauge rises (factor `1 − D / 50`): a stressed tank stops breeding.
+    *   The total number of adults, fry and eggs is capped at 40.
+    *   A fry grows from half size to adult size in 30 s.
+8.  **End conditions:**
+    *   **Gauge loss:** while D ≥ 50, a defeat timer rises; below 50 it goes down at half speed. The level is lost at 30 s.
+    *   **Extinction:** fewer than 2 adults, no fry and no egg for 15 s.
+    *   **Timed objective (if enabled):** at 300 s the level is won with at least 5 adults, lost otherwise.
+9.  **Output:** an `FEcosystemSnapshot` is broadcast through `OnUpdated` for the HUD. `OnStateChanged` fires once on win or loss. Outside Shipping builds, the state can also be printed on screen (`bShowDebugHUD`).
+
+**Config lookup:**
+
+1.  The `ULevelConfig` of the level's catalogue entry.
+2.  Otherwise `/Game/Data/DA_LevelConfig_Tutorial`.
+3.  Otherwise the code defaults.
+
+`DA_LevelConfig_Tutorial` turns off the timed objective (the tutorial's last step decides the victory) and the debug text.
+
+---
+
+## Guided Tutorial (Level 1)
+
+`UTutorialSubsystem` plays a `UTutorialSequence` (`DA_TutorialSequence`) step by step, without any Tick:
+
+*   It reacts to `FGameplayEvents`, to the camera input actions, to the ecosystem steps and to timers.
+*   Its panel, `UTutorialPanelWidget`, is built in C++. A WBP child can restyle it.
+
+Before the final step, defeat and starvation are turned off so the player cannot lose while learning.
+
+Default sequence:
+
+| # | Message (summary) | Condition to continue |
+|---|---|---|
+| 0 | Welcome | "Next" button |
+| 1 | Move the camera | `IA_Move`, `IA_EnableFreeCam` or `IA_Zoom` triggered |
+| 2 | Click a fish | A fish is selected |
+| 3 | Use the loupe | Loupe used |
+| 4 | Watch the fish | 15 s delay |
+| 5 | The hunger gauge | Hunger reaches yellow (fish hunger forced to 0; 60 s timeout) |
+| 6 | Feed a fish | A fish eats a fruit the player dropped (120 s timeout) |
+| 7 | Bring the far kelp closer | `TutoKelpFar` kelp within 1500 cm of `TutoKelpNear` (highlight + camera framing; 90 s timeout) |
+| 8 | Wait for an egg | An egg is laid (breeding timers shortened to 8 s) |
+| 9 | Incubation | The egg hatches (camera on the egg) |
+| 10 | Select the fry | The fry is selected (60 s timeout) |
+| 11 | Keep the balance | Keep the gauge out of the red for 60 s |
+
+*   **Step options:** a step can highlight tagged actors, frame the camera on them, force the fish's hunger, shorten breeding timers, or use a timeout so the player never gets stuck.
+*   **Lost egg:** if the followed egg dies, the tutorial goes back to the "wait for an egg" step.
+*   **Final step:** it turns defeat and starvation back on. Going into the red resets the countdown, with a message.
+*   **Skip:** "Skip tutorial" jumps straight to the final step. A skipped tutorial does not count as completed, unless `bSkippedTutorialCountsAsCompleted` is set.
 
 ---
 
 ## Interaction System
 
-The interaction loop is designed around mouse-driven direct physics manipulation, allowing players to click, grab, drag, and release sandbox entities anywhere in the tank.
+The interaction loop is built around direct physics manipulation with the mouse: click, grab, drag, release.
 
 ```
-[Player Left Mouse Click]
+[Left mouse button pressed]  (IA_Click, Started)
          │
          ▼
 [AMouseController::OnMouseClick()]
-         │
          ├─► DeprojectMousePositionToWorld()
-         ├─► LineTraceMultiByChannel(ECC_Visibility)
+         ├─► LineTraceMultiByChannel(ECC_Visibility, TraceRange = 2500)
          │
-         ▼
-[Hit Actor Implements UInteractable?]
+         ├─── first hit actor implementing UInteractable
+         │       ├─► GrabbedActor = HitActor, SelectActor() (overlay highlight, info panel)
+         │       ├─► fish: SetHeldByPlayer(true) (body switches to physics)
+         │       └─► handle stiffness and interpolation speed scaled by the object's mass
          │
-         ├─── YES ───► IInteractable::Execute_OnGrab(HitActor)
-         │             RootComp = Cast<UPrimitiveComponent>(HitActor->RootComponent)
-         │             PhysicsHandle->GrabComponentAtLocation(RootComp, NAME_None, ImpactPoint)
-         │             RootComp->SetCollisionResponseToChannel(ECC_WorldStatic, ECR_Overlap)
-         │             bIsDragging = true
-         │
-         └─── NO  ───► Ignore / Log Warning
+         └─── nothing interactable ───► ClearSelection()
+
+[Mouse moves while the button is held]  (IA_Look)
+         └─► first move starts the drag: IInteractable::Execute_OnGrab(), GrabComponentAtLocation()
+
+[Every PlayerTick]
+         ├─► UpdateDragTarget(): target = point on the mouse ray at GrabAlpha × TraceRange
+         │      (mouse wheel → AdjustGrabDistance changes GrabAlpha),
+         │      cut short by a trace so the object is not pushed into the scene;
+         │      a grabbed kelp receives the pull strain
+         └─► UpdateFocus(): eased loupe camera move
+
+[Left mouse button released]  (IA_Click, Completed)
+         └─► OnMouseRelease(): ReleaseComponent() (the body keeps its momentum),
+             kelp tries to anchor again, fish back to kinematic,
+             FGameplayEvents::OnActorReleased
 ```
 
-```
-[Tick (When bIsDragging == true)]
-         │
-         ▼
-[AMouseController::Tick()]
-         │
-         ├─► DeprojectMousePositionToWorld()
-         ├─► LineTraceMultiByChannel(ECC_Visibility)
-         │
-         ▼
-[PhysicsHandle->SetTargetLocation(TargetPoint)]
-```
-
-### Technical Workflow:
-1.  **Cursor Deprojection & Multi-Trace:** When `ClickAction` triggers (`OnMouseClick`), the controller deprojects the 2D cursor coordinate to a 3D world origin and direction vector (`DeprojectMousePositionToWorld`). A multi-hit raycast (`LineTraceMultiByChannel`) is fired up to `TraceRange` on `ECC_Visibility`.
-2.  **Interface Validation:** The controller iterates over hit results and inspects target actors using Unreal’s interface query `HitActor->Implements<UInteractable>()`.
-3.  **Physics Handle Attachment:** Once validated:
-    *   The `IInteractable::Execute_OnGrab` interface notification is broadcast to the actor.
-    *   The target's root `UPrimitiveComponent` is retrieved.
-    *   `PhysicsHandle->GrabComponentAtLocation(RootComp, NAME_None, HitResult.ImpactPoint)` binds the physical actor to the handle.
-    *   The actor’s collision response against `ECC_WorldStatic` is temporarily adjusted to `ECR_Overlap` to prevent harsh snagging on aquarium edges while moving.
-4.  **Continuous Plane Following:** During `Tick()`, if dragging is active, subsequent cursor deprojections calculate the updated target location in 3D space, calling `PhysicsHandle->SetTargetLocation(...)` to achieve smooth physical interpolation.
-5.  **Release & Physics Handoff:** On `OnMouseRelease`, `PhysicsHandle->ReleaseComponent()` is invoked, freeing the body back to full autonomous physics simulation (gravity, buoyancy, and velocity).
-
+*   The drag starts on the first mouse move, not on the click. A simple click only selects.
+*   A light object (mass ≤ 50) follows the cursor at full stiffness. A heavier one is proportionally softer, down to 10 %.
+*   Spawning: `WBP_SpawnEntities` lists the rows of `DT_EntitySpawnable` (fish, kelp, sand, stone) and spawns the chosen class. The same widget holds the selection panel and its loupe button.
 
 ---
 
 ## Physics Systems
 
-The sandbox leverages a combination of Unreal Engine 5's **Chaos Physics**, physical constraints via **Physics Handles**, and custom kinematic-steering equations for aquatic navigation.
-
-```
-                    +------------------------------------+
-                    |        Physics Architecture        |
-                    +-----------------+------------------+
-                                      |
-         +----------------------------+----------------------------+
-         |                                                         |
-         v                                                         v
-+-----------------------------+                           +-----------------------------+
-|    Rigid Body Simulation    |                           | Custom Fluid AI Steering    |
-|       (Chaos Physics)       |                           |  (Raycast Whisker Sensor)   |
-+--------------+--------------+                           +--------------+--------------+
-               |                                                         |
-  +------------+------------+                               +------------+------------+
-  |                         |                               |                         |
-  v                         v                               v                         v
-Food / Sand / Fish       Physics Handle               Forward Obstacle          8-Directional
-Primitive Colliders      Kinematic Drag               Detection Trace           Whisker Sampling
-(PhysicsActor profile)   & Damping Springs            (300 unit range)          (+/-45°, +/-90°)
-```
+The game combines **Chaos Physics**, a **Physics Handle** for the player, **physics constraints** for the kelp and **kinematic steering** for the fish.
 
 ### 1. Physics Handle Spring Dynamics
-Interactive manipulation does not use hard positional teleportation. Instead, `UPhysicsHandleComponent` applies physical linear and angular spring-damper forces to the target body. This allows dragged objects (such as `BP_Food` or `BP_Sand`) to naturally collide with other bodies, slide across geometry, and preserve momentum.
+`UPhysicsHandleComponent` pulls the held body with linear and angular springs. It does not teleport the object, so a dragged object still collides with the scene and keeps its momentum when released. The stiffness depends on the mass (see above).
 
-### 2. Physics Proxy Architecture for Chaos Compatibility
-Unreal Engine's Chaos Destruction assets (`GeometryCollectionComponent`, e.g., `GC_Food`) present technical constraints when directly attached to standard `UPhysicsHandleComponent` instances in C++. 
-To circumvent this, `AFood` implements a **Physics Proxy Pattern**:
-*   A dedicated `UBoxComponent` (`FoodPhysicsProxy`) is initialized as the root component with `SetSimulatePhysics(true)` and assigned the collision profile `PhysicsActor`.
-*   The proxy acts as the physical surrogate receiving linear physics forces, drag inputs, and collision events, allowing clean detachment, destruction, or mesh swaps when the `IBreakable` or `IEatable` interfaces fire.
+### 2. Kinematic Fish, Physical When Held
+Fish are kinematic bodies moved only by `UFishSteeringMovement`, which sweeps them and slides them along surfaces. Gravity is always off. When the player grabs a fish, its body simulates physics for the time of the drag. On release it goes back to kinematic.
 
-### 3. Autonomous 3D Aquatic Steering & Whisker Avoidance
-Because aquatic life moves freely through 3D fluid volumes, standard 2D NavMeshes are insufficient. `UFishSteeringMovement` bypasses standard ground walking logic and implements custom kinematic fluid movement:
-*   **Forward Sensing:** In each tick, a raycast traces `AvoidanceDistance` (300 units) ahead along the pawn's forward vector.
-*   **Multi-Whisker Sensor Array:** When an obstacle is detected, the component queries an array of 8 directional whisker offsets:
-    $$\text{Offsets} = \{(\pm 45^\circ, \pm 45^\circ, 0^\circ), (0^\circ, \pm 90^\circ, 0^\circ), (\pm 90^\circ, 0^\circ, 0^\circ)\}$$
-*   **Deflection & Interpolation:** The first unobstructed whisker angle is selected as the evasion vector. If all whiskers are occluded, the surface normal of the impact point (`Hit.Normal`) is adopted. The pawn's rotation is then smoothly updated using spherical rotation interpolation (`FMath::RInterpTo`).
+### 3. Physics Proxy for Chaos Destruction
+A Chaos `GeometryCollectionComponent` (`GC_Food`) cannot be held by a `UPhysicsHandleComponent` out of the box. `AFood` therefore uses a **physics proxy**:
+
+*   A `UBoxComponent` (`PhysicsProxy`) is the root, simulates physics and uses the `PhysicsActor` collision profile.
+*   It receives the drag forces and the hits; its landing hit starts the decay.
+*   When the fruit is eaten, the geometry collection is detached, starts simulating, and is broken by a radial impulse and an external strain (`BreakImpulseRadius`, `BreakExternalStrain`).
+
+### 4. Kelp Anchoring
+*   **Anchor:** a `UPhysicsConstraintComponent` locks the kelp's base on the seabed.
+*   **Upright spring:** a torque (`UprightStrength`, `UprightDamping`) brings the plant back upright.
+*   **Uprooting:** the controller sends the distance between the grabbed point and the drag target as strain. Sustained strain breaks the constraint.
+
+### 5. Seabed Placement
+Objects that belong on the seabed trace down to find the ground instead of falling onto it:
+
+*   kelp is placed on the ground when it spawns,
+*   a newly laid egg is kept above the ground under its parent,
+*   each sand grain is placed on the ground under its grid cell.
+
+An object falling onto a slope could go through the seabed's triangle collision.
+
+### 6. Collision Setup
+Two custom collision profiles and channels are defined in `DefaultEngine.ini`:
+
+*   `Debris`: object channel.
+*   `Tool`: trace channel.
+
+---
+
+## Data-Driven Configuration
+
+| Asset / setting | Class | What it controls |
+|---|---|---|
+| `DA_LevelCatalog` | `ULevelCatalog` | Level cards, maps, configs, unlock order |
+| `DA_LevelConfig_Tutorial` | `ULevelConfig` | Ecosystem rules and mission of level 1 |
+| `DA_TutorialSequence` | `UTutorialSequence` | Tutorial steps, messages, conditions |
+| `DA_MenuAmbient` | `UMenuAmbientConfig` | Menu background population |
+| `DT_EntitySpawnable` | `ST_Entities` rows | Entities offered in the spawn panel |
+| `BP_Fish` class defaults | `FFishReproductionSettings` | Breeding, egg and fry of the species |
+| Project Settings > Game > FIH2 | `UFIH2ProjectSettings` | Save slot, catalogue, menu map, theme, audio routing, default settings |
 
 ---
 
 ## Main Technical Choices
 
 ### 1. Interface-Driven Architecture (`UInterface`)
-*   **Decision:** Rather than casting directly to concrete classes (`AFood`, `AFish`, `ASand`), interaction is decoupled via `IInteractable`, `IBreakable`, and `IEatable`.
-*   **Rationale:** Eliminates cyclic compilation dependencies between the player controller, game mode, AI systems, and environment actors. Any new object added to the sandbox can immediately become draggable, destructible, or consumable simply by implementing the corresponding interface.
+*   **Decision:** interaction goes through `IInteractable`, `IBreakable`, `IEatable` and `ISupportSurface` rather than casts to concrete classes.
+*   **Rationale:** no cyclic dependencies between the player controller, the AI and the entities. A new entity becomes grabbable, breakable, edible or a support just by implementing the matching interface.
 
 ### 2. Native C++ AI Steering vs. 3D Navigation Plugins
-*   **Decision:** Custom `UBTTaskNode` tasks (`UBTT_SwimToward`, `UBTT_FindRandomLocation`) paired with a custom `UFloatingPawnMovement` extension (`UFishSteeringMovement`), rather than importing heavy third-party 3D volumetric pathfinding plugins.
-*   **Rationale:** Keeps the project footprint lightweight, reduces third-party plugin dependency risks in UE 5.8, and provides deterministic execution performance with zero runtime navmesh baking overhead.
+*   **Decision:** custom Behavior Tree tasks (`UBTT_SwimToward`, `UBTT_FindRandomLocation`) and a custom `UFloatingPawnMovement` (`UFishSteeringMovement`), instead of a third-party 3D pathfinding plugin.
+*   **Rationale:** a small footprint, no plugin dependency risk in UE 5.8, and no navigation data to bake for a 3D water volume.
 
-### 3. Instance Task Memory Optimization
-*   **Decision:** `UBTT_SwimToward` allocates per-instance data using Unreal's `GetInstanceMemorySize()` and `CastInstanceNodeMemory<FSwimTaskMemory>`.
-*   **Rationale:** Prevents per-tick dynamic memory allocations on the heap and ensures thread-safe, isolated memory storage for multiple fish instances executing the same Behavior Tree simultaneously.
+### 3. Instance Task Memory
+*   **Decision:** `UBTT_SwimToward` stores its per-fish state with `GetInstanceMemorySize()` and `CastInstanceNodeMemory<FSwimTaskMemory>`.
+*   **Rationale:** no heap allocation per tick, and every fish running the same Behavior Tree has its own isolated state.
 
-### 4. Data-Driven Entity Management
-*   **Decision:** Spawning definitions are abstracted into a Data Table (`DT_EntitySpawnable`) using `ST_Entities`.
-*   **Rationale:** Separates code architecture from sandbox content balancing. Game designers can add new spawnable props, adjust icons, or alter classes without touching C++ or Blueprint graph logic.
+### 4. Subsystems for Game Rules
+*   **Decision:** the simulation, the tutorial and the progression are subsystems.
+*   **Rationale:** nothing to place in a level, a lifetime tied to the world or the game instance, and entity classes that stay free of rule code. The main menu reuses the same ecosystem in "ambient" mode just by changing its config and switches.
+
+### 5. Fixed-Step Simulation
+*   **Decision:** the ecosystem advances in fixed steps of `SimTick` seconds through an accumulator.
+*   **Rationale:** the same rules and results at any frame rate, and a cost that does not grow with the frame rate.
+
+### 6. Native Event Bus
+*   **Decision:** `FGameplayEvents` and `FInteractableEvents` are global native multicast delegates.
+*   **Rationale:** the tutorial and the info panel observe the player and the entities without referencing their classes. A broadcast with no listener costs almost nothing, and listeners subscribe only while they need to.
+
+### 7. Data-Driven Content
+*   **Decision:** levels, level rules, the tutorial, the menu background, the spawnable entities and the species settings are all data assets or data tables.
+*   **Rationale:** balancing and content changes need no recompilation, and adding a level or a spawnable entity needs no code.
+
+### 8. Menu Built in C++
+*   **Decision:** the menu and tutorial widget trees are built in C++, with an optional theme data asset and optional WBP child classes.
+*   **Rationale:** the menu works with no Blueprint asset, all its visual values live in one theme, and its animations run on a lightweight tween subsystem instead of widget ticks.
+
+---
+
+## Known Limitations
+
+*   **Audio:** there is no sound asset yet. The volume settings are saved and applied to the sound classes, but have no audible effect.
+*   **Camera sensitivity:** the setting is saved, but `BP_Tank` does not multiply its `PanSpeed` and `ZoomSpeed` by `GetCameraSensitivity()` yet.
+*   **Level loading:** `OpenLevel` loads the map synchronously, so the loading indicator freezes during the load. A truly asynchronous load would need seamless travel with a transition map.
+*   **Content:** levels 2 and 3 are catalogue cards only. `APredatorFish` is empty. The `IsFleeing` blackboard key and `EFoodPreferences` are not used yet.
+*   **Hunger in Blueprint:** hunger decay and starvation death live in `BP_Fish`, while the rest of the fish logic is in C++.
+*   **Tests:** there are no automated tests yet.
 
 ---
 ---
