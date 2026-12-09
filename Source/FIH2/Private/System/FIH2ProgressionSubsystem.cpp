@@ -25,6 +25,16 @@ void UFIH2ProgressionSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	LoadOrCreate();
 }
 
+void UFIH2ProgressionSubsystem::Deinitialize()
+{
+	// Fermeture normale du jeu (bouton Quitter, croix de la fenêtre, Alt+F4) : rien ne doit être perdu.
+	if (bSettingsDirty)
+	{
+		SaveNow();
+	}
+	Super::Deinitialize();
+}
+
 void UFIH2ProgressionSubsystem::LoadOrCreate()
 {
 	const UFIH2ProjectSettings* Settings = UFIH2ProjectSettings::Get();
@@ -72,7 +82,11 @@ bool UFIH2ProgressionSubsystem::SaveNow()
 	const UFIH2ProjectSettings* Settings = UFIH2ProjectSettings::Get();
 	SaveData->SaveVersion = UFIH2SaveGame::CurrentVersion;
 	const bool bSaved = UGameplayStatics::SaveGameToSlot(SaveData, Settings->SaveSlotName, Settings->SaveUserIndex);
-	if (!bSaved)
+	if (bSaved)
+	{
+		bSettingsDirty = false;
+	}
+	else
 	{
 		UE_LOG(LogFIH2Progression, Warning, TEXT("Échec de l'écriture de la sauvegarde « %s »."), *Settings->SaveSlotName);
 	}
@@ -228,6 +242,7 @@ void UFIH2ProgressionSubsystem::SetUserSettings(const UObject* WorldContextObjec
 		return;
 	}
 	SaveData->Settings = NewSettings;
+	bSettingsDirty = true;
 	ApplyAudioSettings(WorldContextObject, false);
 	if (bSaveNow)
 	{

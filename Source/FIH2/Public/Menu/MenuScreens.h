@@ -156,12 +156,20 @@ class FIH2_API USettingsScreen : public UMenuScreenWidget
 
 public:
 	virtual void OnScreenShown() override;
+	virtual void OnScreenHidden() override;
 	virtual bool HandleBack() override;
 
 protected:
 	virtual void BuildScreen() override;
 
 private:
+	/** Message d'état à afficher (texte + succès / avertissement). */
+	struct FStatusMessage
+	{
+		FText Text;
+		bool bIsWarning = false;
+	};
+
 	UMenuOptionRowWidget* AddRow(UVerticalBox* List, FName Name);
 	void AddSectionTitle(UVerticalBox* List, const FText& Title);
 
@@ -170,7 +178,27 @@ private:
 	void HandleUserSettingChanged();
 	void HandleApply();
 	void HandleReset();
-	void ApplyVideoSettings();
+
+	/**
+	 * Applique et enregistre la vidéo. Renvoie true si un nouveau mode d'affichage attend la confirmation du joueur :
+	 * le message d'état est alors posé par la boîte de confirmation (voir PendingStatus).
+	 * ConfirmedStatus : message affiché au retour si le joueur conserve le nouveau mode.
+	 */
+	bool ApplyVideoSettings(const FStatusMessage& ConfirmedStatus);
+
+	/** Enregistre la sauvegarde du profil. Renvoie le message à afficher (succès ou échec de l'écriture). */
+	FStatusMessage SaveUserSettings(const FText& SuccessText) const;
+
+	/** Fondu d'apparition, maintien, puis fondu de disparition du message d'état (durées dans UMenuTheme). */
+	void ShowStatus(const FStatusMessage& Status, float Delay = 0.f);
+	/** Cache le message d'état tout de suite (changement d'écran). */
+	void HideStatus();
+
+	/** Message d'état sous la liste, au-dessus des boutons. Invisible (opacité 0) au repos : la mise en page ne bouge pas. */
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> StatusText;
+
+	/** Message posé pendant la boîte de confirmation vidéo, affiché quand l'écran des réglages revient. */
+	TOptional<FStatusMessage> PendingStatus;
 
 	UPROPERTY(Transient) TObjectPtr<UMenuOptionRowWidget> MasterRow;
 	UPROPERTY(Transient) TObjectPtr<UMenuOptionRowWidget> MusicRow;

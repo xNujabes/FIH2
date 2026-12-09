@@ -36,6 +36,8 @@ public:
 	static UFIH2ProgressionSubsystem* Get(const UObject* WorldContext);
 
 	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+	/** Fermeture du jeu : écrit les réglages modifiés mais pas encore enregistrés (voir bSettingsDirty). */
+	virtual void Deinitialize() override;
 
 	// ---------------------------------------------------------------- Progression
 	UFUNCTION(BlueprintPure, Category = "FIH2|Progression")
@@ -115,6 +117,12 @@ private:
 	mutable TObjectPtr<ULevelCatalog> CachedCatalog;
 
 	bool bWarnedAudioNotWired = false;
+
+	/**
+	 * Réglages modifiés en mémoire (pré-écoute des curseurs) sans écriture sur disque.
+	 * Filet de sécurité : si le jeu est fermé avant « Appliquer » ou « Retour », ils sont écrits dans Deinitialize.
+	 */
+	bool bSettingsDirty = false;
 };
 
 /**

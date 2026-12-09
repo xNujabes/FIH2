@@ -230,4 +230,20 @@ public:
 	/** Pas des curseurs de volume (0–1). */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings", meta = (ClampMin = "0.01"))
 	float VolumeStep = 0.05f;
+
+	/**
+	 * Message d'état affiché au-dessus des boutons après « Appliquer » ou « Réinitialiser » (ex. « Réglages enregistrés »).
+	 * Couleurs : CompletedColor (succès) et AlertColor (échec ou retour à l'ancien mode vidéo).
+	 * Durée de l'apparition et de la disparition (fondu), en secondes réelles.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings", meta = (ClampMin = "0"))
+	float SettingsStatusFadeSeconds = 0.25f;
+
+	/** Temps pendant lequel le message reste lisible avant de s'effacer, en secondes réelles. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings", meta = (ClampMin = "0.5"))
+	float SettingsStatusHoldSeconds = 2.5f;
+
+	/** Petite montée du message à son apparition (unités Slate à 1080p ; 0 = simple fondu). */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Settings", meta = (ClampMin = "0"))
+	float SettingsStatusRise = 8.f;
 };
