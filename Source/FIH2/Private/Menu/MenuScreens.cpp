@@ -30,6 +30,8 @@ namespace
 {
 	const FName EnterChannel(TEXT("Enter"));
 	const FName FloatChannel(TEXT("Float"));
+	/** Canal du message d'état des réglages (indépendant de l'entrée de l'écran). */
+	const FName StatusChannel(TEXT("Status"));
 
 	/** Ombre portée des textes posés directement sur la cuve (lisibilité). */
 	void AddTextShadow(UTextBlock* Text)
@@ -552,6 +554,18 @@ void USettingsScreen::BuildScreen()
 		Theme.CameraSensitivityRange.X, Theme.CameraSensitivityRange.Y, Theme.CameraSensitivityStep, 1.f, &FormatMultiplier);
 	BindUserSetting(SensitivityRow);
 
+	// ---- Message d'état (retour visuel de « Appliquer » / « Réinitialiser »)
+	// Toujours présent dans la mise en page, invisible au repos : son apparition ne décale pas les boutons.
+	StatusText = FIH2Menu::MakeText(WidgetTree, LOCTEXT("StatusSaved", "Réglages appliqués et enregistrés."),
+		Theme.BodyFontSize, Theme.CompletedColor, false, TEXT("StatusText"));
+	StatusText->SetJustification(ETextJustify::Center);
+	StatusText->SetRenderOpacity(0.f);
+	if (UVerticalBoxSlot* StatusSlot = Column->AddChildToVerticalBox(StatusText))
+	{
+		StatusSlot->SetPadding(FMargin(0.f, Theme.PanelPadding * 0.5f, 0.f, 0.f));
+		StatusSlot->SetHorizontalAlignment(HAlign_Center);
+	}
+
 	// ---- Boutons
 	UHorizontalBox* Buttons = WidgetTree->ConstructWidget<UHorizontalBox>(UHorizontalBox::StaticClass(), TEXT("Buttons"));
 	if (UVerticalBoxSlot* ButtonsSlot = Column->AddChildToVerticalBox(Buttons))
@@ -587,6 +601,92 @@ void USettingsScreen::OnScreenShown()
 	RefreshFromSettings();
 	// Un seul bloc à faire entrer : le panneau glisse déjà avec l'écran.
 	PlayStagger(FVector2D(0.f, UMenuTheme::Get().EntryOffset));
+
+	// Retour de la boîte de confirmation vidéo : son résultat s'affiche une fois le panneau revenu.
+	HideStatus();
+	if (PendingStatus.IsSet())
+	{
+		ShowStatus(PendingStatus.GetValue(), EntryDelay + UMenuTheme::Get().EntryDuration);
+		PendingStatus.Reset();
+	}
+}
+
+void USettingsScreen::OnScreenHidden()
+{
+	Super::OnScreenHidden();
+	HideStatus();
+}
+
+void USettingsScreen::ShowStatus(const FStatusMessage& Status, float Delay)
+{
+	UMenuTweenSubsystem* Tweens = UMenuTweenSubsystem::Get(this);
+	if (!StatusText || !Tweens)
+	{
+		return;
+	}
+	const UMenuTheme& Theme = UMenuTheme::Get();
+
+	StatusText->SetText(Status.Text);
+	StatusText->SetColorAndOpacity(FSlateColor(Status.bIsWarning ? Theme.AlertColor : Theme.CompletedColor));
+
+	// Apparition : fondu + légère montée. Un nouveau message remplace le précédent (même canal).
+	FMenuTweenSpec FadeIn;
+	FadeIn.Delay = Delay;
+	FadeIn.Duration = Theme.SettingsStatusFadeSeconds;
+	FadeIn.Ease = EMenuEase::OutCubic;
+	FadeIn.FromOpacity = 0.f;
+	FadeIn.ToOpacity = 1.f;
+	FadeIn.FromTranslation = FVector2D(0.f, Theme.SettingsStatusRise);
+	FadeIn.ToTranslation = FVector2D::ZeroVector;
+
+	// Puis maintien et disparition, enchaînés à la fin de l'apparition.
+	TWeakObjectPtr<UTextBlock> WeakText(StatusText);
+	FadeIn.OnFinished = [WeakText]()
+	{
+		UTextBlock* Text = WeakText.Get();
+		UMenuTweenSubsystem* TweenSubsystem = Text ? UMenuTweenSubsystem::Get(Text) : nullptr;
+		if (!TweenSubsystem)
+		{
+			return;
+		}
+		const UMenuTheme& FadeTheme = UMenuTheme::Get();
+		FMenuTweenSpec FadeOut;
+		FadeOut.Delay = FadeTheme.SettingsStatusHoldSeconds;
+		FadeOut.Duration = FadeTheme.SettingsStatusFadeSeconds;
+		FadeOut.Ease = EMenuEase::InCubic;
+		FadeOut.ToOpacity = 0.f;
+		TweenSubsystem->Play(Text, FadeOut, StatusChannel);
+	};
+	Tweens->Play(StatusText, FadeIn, StatusChannel);
+}
+
+void USettingsScreen::HideStatus()
+{
+	if (!StatusText)
+	{
+		return;
+	}
+	if (UMenuTweenSubsystem* Tweens = UMenuTweenSubsystem::Get(this))
+	{
+		Tweens->Stop(StatusText, StatusChannel);
+	}
+	StatusText->SetRenderOpacity(0.f);
+	StatusText->SetRenderTranslation(FVector2D::ZeroVector);
+}
+
+USettingsScreen::FStatusMessage USettingsScreen::SaveUserSettings(const FText& SuccessText) const
+{
+	FStatusMessage Status;
+	UFIH2ProgressionSubsystem* Progression = UFIH2ProgressionSubsystem::Get(this);
+	if (Progression && Progression->SaveNow())
+	{
+		Status.Text = SuccessText;
+		return Status;
+	}
+	// Réglages actifs pour cette session, mais ils ne survivront pas au prochain lancement : on le dit.
+	Status.Text = LOCTEXT("StatusSaveFailed", "Réglages appliqués, mais l'enregistrement a échoué.");
+	Status.bIsWarning = true;
+	return Status;
 }
 
 void USettingsScreen::RefreshFromSettings()
@@ -675,19 +775,21 @@ void USettingsScreen::HandleUserSettingChanged()
 
 void USettingsScreen::HandleApply()
 {
-	if (UFIH2ProgressionSubsystem* Progression = UFIH2ProgressionSubsystem::Get(this))
+	const FStatusMessage Status = SaveUserSettings(LOCTEXT("StatusSaved", "Réglages appliqués et enregistrés."));
+	// Nouveau mode vidéo : le message attend la réponse à la boîte de confirmation.
+	if (!ApplyVideoSettings(Status))
 	{
-		Progression->SaveNow();
+		ShowStatus(Status);
 	}
-	ApplyVideoSettings();
 }
 
 void USettingsScreen::HandleReset()
 {
 	if (UFIH2ProgressionSubsystem* Progression = UFIH2ProgressionSubsystem::Get(this))
 	{
-		Progression->SetUserSettings(this, Progression->GetDefaultUserSettings(), true);
+		Progression->SetUserSettings(this, Progression->GetDefaultUserSettings(), false);
 	}
+	const FStatusMessage Status = SaveUserSettings(LOCTEXT("StatusReset", "Réglages par défaut rétablis et enregistrés."));
 	if (UGameUserSettings* Video = UGameUserSettings::GetGameUserSettings())
 	{
 		Video->SetToDefaults();
@@ -698,15 +800,19 @@ void USettingsScreen::HandleReset()
 		}
 	}
 	RefreshFromSettings();
-	ApplyVideoSettings(); // même chemin que « Appliquer » : confirmation si le mode vidéo change
+	// Même chemin que « Appliquer » : confirmation si le mode vidéo change.
+	if (!ApplyVideoSettings(Status))
+	{
+		ShowStatus(Status);
+	}
 }
 
-void USettingsScreen::ApplyVideoSettings()
+bool USettingsScreen::ApplyVideoSettings(const FStatusMessage& ConfirmedStatus)
 {
 	UGameUserSettings* Video = UGameUserSettings::GetGameUserSettings();
 	if (!Video)
 	{
-		return;
+		return false;
 	}
 
 	const EWindowMode::Type PreviousMode = Video->GetLastConfirmedFullscreenMode();
@@ -737,7 +843,7 @@ void USettingsScreen::ApplyVideoSettings()
 	{
 		Video->ConfirmVideoMode();
 		Video->SaveSettings();
-		return;
+		return false;
 	}
 
 	// Nouveau mode vidéo : le joueur doit le confirmer. Sans réponse (écran noir, résolution refusée...),
@@ -748,12 +854,17 @@ void USettingsScreen::ApplyVideoSettings()
 		LOCTEXT("VideoConfirmMessage", "Sans confirmation, l'ancien mode d'affichage sera rétabli."),
 		LOCTEXT("VideoConfirmKeep", "Conserver"),
 		LOCTEXT("VideoConfirmRevert", "Rétablir"),
-		[]()
+		[WeakThis, ConfirmedStatus]()
 		{
 			if (UGameUserSettings* Settings = UGameUserSettings::GetGameUserSettings())
 			{
 				Settings->ConfirmVideoMode();
 				Settings->SaveSettings();
+			}
+			// Affiché quand l'écran des réglages revient (après la fermeture de la boîte).
+			if (WeakThis.IsValid())
+			{
+				WeakThis->PendingStatus = ConfirmedStatus;
 			}
 		},
 		[WeakThis]()
@@ -767,9 +878,15 @@ void USettingsScreen::ApplyVideoSettings()
 			if (WeakThis.IsValid())
 			{
 				WeakThis->RefreshFromSettings();
+				// Seul le mode d'affichage revient en arrière ; le reste a été traité par HandleApply / HandleReset.
+				FStatusMessage Reverted;
+				Reverted.Text = LOCTEXT("StatusVideoReverted", "Ancien mode d'affichage rétabli.");
+				Reverted.bIsWarning = true;
+				WeakThis->PendingStatus = Reverted;
 			}
 		},
 		UMenuTheme::Get().VideoConfirmSeconds);
+	return true;
 }
 
 bool USettingsScreen::HandleBack()
