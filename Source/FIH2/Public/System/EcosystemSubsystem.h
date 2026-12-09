@@ -173,6 +173,15 @@ private:
 	void HandleActorEndPlay(AActor* Actor, EEndPlayReason::Type EndPlayReason);
 
 	void Step(float Dt);
+	/** Stress des 3 variables (0–100) et jauge globale = moyenne pondérée par zone (D-03). Ne modifie rien. */
+	float ComputeGauge(int32 TotalFish, int32 Starving, float& OutStressPollution, float& OutStressOxygen, float& OutStressHunger) const;
+	/** Remplit Snapshot à partir de l'état courant et prévient le HUD (OnUpdated). */
+	void PublishSnapshot(int32 Adults, int32 Fry, int32 EggCount, float StressPollution, float StressOxygen, float StressHunger, float Gauge);
+	/**
+	 * Photographie de l'état courant sans avancer la simulation. Appelée au début du monde : sans elle, le HUD
+	 * construit avant le premier pas (SimTick) affichait les valeurs par défaut (chrono décompté, compteurs à 0).
+	 */
+	void RefreshSnapshot();
 	void UpdateFryScales();
 	static float NextReproCooldown(const FFishReproductionSettings& Settings);
 	void LayEgg(AFish* Parent);

@@ -91,6 +91,7 @@ void UEcosystemSubsystem::SetLevelConfig(ULevelConfig* NewConfig)
 	if (!bLevelStarted)
 	{
 		Oxygen = Config->StartOxygen;
+		RefreshSnapshot();
 	}
 }
 
@@ -110,6 +111,9 @@ void UEcosystemSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	ActorSpawnedHandle = InWorld.AddOnActorSpawnedHandler(
 		FOnActorSpawned::FDelegate::CreateUObject(this, &UEcosystemSubsystem::HandleActorSpawned));
 
+	// HUD juste à l'ouverture (avant les BeginPlay des acteurs) : il lit un état réel, pas les valeurs par défaut.
+	RefreshSnapshot();
+
 	UE_LOG(LogEcosystem, Log, TEXT("Écosystème prêt : %d poissons, %d kelps, %d fruits, %d œufs suivis."), Fish.Num(), Kelps.Num(), Foods.Num(), Eggs.Num());
 }
 
@@ -127,6 +131,7 @@ void UEcosystemSubsystem::ResetEcosystem()
 	CorpsePulses.Reset();
 	EggsLost = 0;
 	bLevelStarted = false;
+	RefreshSnapshot();
 }
 
 void UEcosystemSubsystem::SetDefeatEnabled(bool bEnabled)
@@ -423,13 +428,8 @@ void UEcosystemSubsystem::Step(float Dt)
 
 	// 5. Stress par variable, puis jauge globale = moyenne pondérée par zone (D-03)
 	const int32 Total = Adults + Fry;
-	const float StressPollution = Pollution;
-	const float StressOxygen = 100.f - Oxygen;
-	const float StressHunger = Total > 0 ? 100.f * static_cast<float>(Starving) / static_cast<float>(Total) : 0.f;
-	const float CoefP = CoefOf(StressPollution);
-	const float CoefO = CoefOf(StressOxygen);
-	const float CoefH = CoefOf(StressHunger);
-	const float Gauge = (CoefP * StressPollution + CoefO * StressOxygen + CoefH * StressHunger) / (CoefP + CoefO + CoefH);
+	float StressPollution = 0.f, StressOxygen = 0.f, StressHunger = 0.f;
+	const float Gauge = ComputeGauge(Total, Starving, StressPollution, StressOxygen, StressHunger);
 
 	// 6. Maturation et reproduction (modulée par la jauge : un bac déréglé ne se reproduit plus)
 	const float ReproFactor = FMath::Max(0.f, 1.f - Gauge / FMath::Max(1.f, C.DefeatGaugeThreshold));
@@ -506,6 +506,23 @@ void UEcosystemSubsystem::Step(float Dt)
 	}
 
 	// 8. Photographie pour le HUD
+	PublishSnapshot(Adults, Fry, EggCount, StressPollution, StressOxygen, StressHunger, Gauge);
+}
+
+float UEcosystemSubsystem::ComputeGauge(int32 TotalFish, int32 Starving, float& OutStressPollution, float& OutStressOxygen, float& OutStressHunger) const
+{
+	OutStressPollution = Pollution;
+	OutStressOxygen = 100.f - Oxygen;
+	OutStressHunger = TotalFish > 0 ? 100.f * static_cast<float>(Starving) / static_cast<float>(TotalFish) : 0.f;
+	const float CoefP = CoefOf(OutStressPollution);
+	const float CoefO = CoefOf(OutStressOxygen);
+	const float CoefH = CoefOf(OutStressHunger);
+	return (CoefP * OutStressPollution + CoefO * OutStressOxygen + CoefH * OutStressHunger) / (CoefP + CoefO + CoefH);
+}
+
+void UEcosystemSubsystem::PublishSnapshot(int32 Adults, int32 Fry, int32 EggCount, float StressPollution, float StressOxygen, float StressHunger, float Gauge)
+{
+	const ULevelConfig& C = *Config;
 	Snapshot.State = State;
 	Snapshot.EndReason = EndReason;
 	Snapshot.ElapsedTime = Elapsed;
@@ -530,6 +547,30 @@ void UEcosystemSubsystem::Step(float Dt)
 	Snapshot.DefeatTimer = DefeatTimer;
 	Snapshot.DefeatDuration = C.DefeatDuration;
 	OnUpdated.Broadcast(Snapshot);
+}
+
+void UEcosystemSubsystem::RefreshSnapshot()
+{
+	if (!Config)
+	{
+		return;
+	}
+	int32 Adults = 0, Fry = 0, Starving = 0;
+	for (const auto& Pair : Fish)
+	{
+		const AFish* F = Pair.Key.Get();
+		if (!F) { continue; }
+		(Pair.Value.bAdult ? Adults : Fry)++;
+		if (F->GetHunger() <= Config->StarvingHungerMax) { ++Starving; }
+	}
+	int32 EggCount = 0;
+	for (const TWeakObjectPtr<AFishEgg>& Egg : Eggs)
+	{
+		if (Egg.IsValid()) { ++EggCount; }
+	}
+	float StressPollution = 0.f, StressOxygen = 0.f, StressHunger = 0.f;
+	const float Gauge = ComputeGauge(Adults + Fry, Starving, StressPollution, StressOxygen, StressHunger);
+	PublishSnapshot(Adults, Fry, EggCount, StressPollution, StressOxygen, StressHunger, Gauge);
 }
 
 void UEcosystemSubsystem::UpdateFryScales()
