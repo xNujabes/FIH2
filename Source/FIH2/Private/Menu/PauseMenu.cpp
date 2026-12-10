@@ -39,9 +39,10 @@ void UPauseMenuRootWidget::PrepareForLevelChange()
 
 FReply UPauseMenuRootWidget::NativeOnKeyDown(const FGeometry& InGeometry, const FKeyEvent& InKeyEvent)
 {
-	// Les touches qui ouvrent la pause la referment aussi (Échap est déjà traité par la racine : retour).
+	// Start (manette) referme aussi la pause. Échap est traité par la racine (retour) : sur l'écran de pause,
+	// UPauseMenuScreen::HandleBack reprend la partie ; dans un sous-écran (Réglages), il revient à la pause.
 	const FKey Key = InKeyEvent.GetKey();
-	if (Key == EKeys::P || Key == EKeys::Gamepad_Special_Right)
+	if (Key == EKeys::Gamepad_Special_Right)
 	{
 		if (!InKeyEvent.IsRepeat() && Cast<UPauseMenuScreen>(GetCurrentScreen()))
 		{

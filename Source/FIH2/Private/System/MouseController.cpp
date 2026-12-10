@@ -18,6 +18,7 @@
 #include "System/InventoryPanelWidget.h"
 #include "System/InventoryPreviewActor.h"
 #include "System/InventorySubsystem.h"
+#include "System/FIH2PlayerCameraManager.h"
 #include "Camera/PlayerCameraManager.h"
 #include "Engine/World.h"
 #include "Engine/GameViewportClient.h"
@@ -36,7 +37,11 @@ AMouseController::AMouseController()
 	bEnableClickEvents = true;
 	bEnableMouseOverEvents = true;
 
-	PauseKeys = { EKeys::Escape, EKeys::P, EKeys::Gamepad_Special_Right };
+	// Échap (clavier) et Start (manette) ouvrent / referment le menu pause ; P n'est plus utilisé.
+	PauseKeys = { EKeys::Escape, EKeys::Gamepad_Special_Right };
+
+	// Caméra du jeu : garde la vue au-dessus du fond de la cuve (bug « caméra sous le sol »).
+	PlayerCameraManagerClass = AFIH2PlayerCameraManager::StaticClass();
 }
 
 void AMouseController::BeginPlay()

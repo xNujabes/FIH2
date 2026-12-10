@@ -63,8 +63,14 @@ public:
 	
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Kelp|Support")
 	UPhysicsConstraintComponent* AttachConstraint;
+	/** KELP_BASE_DECALAGE [cm, repère local du mesh, avant échelle] : décalage ajouté au point de base.
+	 *  Avec bAutoBaseFromMeshBounds, il s'ajoute au bas des bornes du mesh ; sinon il désigne seul la base. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Kelp|Support")
 	FVector BaseLocalOffset = FVector::ZeroVector;
+	/** KELP_BASE_AUTO : la base d'attache est le centre de la face inférieure des bornes du mesh (pas son pivot).
+	 *  Le kelp s'ancre au sol par le pied, même si le pivot du modèle est au milieu (ex. cube temporaire). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Kelp|Support")
+	bool bAutoBaseFromMeshBounds = true;
 	UPROPERTY(EditAnywhere, Category = "Kelp|Support")
 	TEnumAsByte<ECollisionChannel> AttachTraceChannel = ECC_Visibility;
 	UPROPERTY(EditAnywhere, Category = "Kelp|Support")
@@ -138,6 +144,9 @@ public:
 	void Detach();
 	UFUNCTION(BlueprintPure, Category = "Kelp|Support")
 	bool IsAttached() const { return bIsAttached; }
+	/** Point de base du kelp dans le repère local du mesh (avant échelle) : bas des bornes du mesh + BaseLocalOffset. */
+	UFUNCTION(BlueprintPure, Category = "Kelp|Support")
+	FVector GetBaseLocalPoint() const;
 
 	/** Called by the controller every frame while the kelp is grabbed. */
 	void ReportGrabStrain(float Strain, float DeltaTime);
@@ -170,10 +179,16 @@ private:
 	void HandleReattachRetry();
 	/** Tracé d'attache avec des distances explicites [cm, avant échelle du mesh pour TryAttach()]. bScaleBySize : multiplier par l'échelle Z du mesh. */
 	bool TryAttachWithTrace(float TraceUp, float TraceDown, bool bScaleBySize);
+	/** Change l'échelle du kelp. Attaché : la base reste sur le point d'ancrage (le joint est recréé), sinon l'échelle se fait autour du pivot. */
+	void ApplyScaleKeepingBase(const FVector& NewScale);
 	float CurrentGrowthTime = 0.0f;
 
 	float StrainTimer = 0.f;
 	TWeakObjectPtr<AActor> AttachedSupport;
+	/** Composant support du joint d'attache (pour recréer le joint pendant la croissance). */
+	TWeakObjectPtr<UPrimitiveComponent> AttachedSupportComp;
+	/** Point d'ancrage au sol [monde], où se trouve la base du kelp attaché. */
+	FVector AnchorWorldPoint = FVector::ZeroVector;
 	/** Tentatives d'attache restantes depuis l'apparition (voir SpawnAttachRetries). */
 	int32 SpawnAttachAttemptsLeft = 0;
 	

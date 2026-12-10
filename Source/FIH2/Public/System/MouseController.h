@@ -124,7 +124,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pause")
 	TSubclassOf<UPauseMenuRootWidget> PauseMenuClass;
 
-	/** Touches qui ouvrent le menu pause (lues au démarrage). Échap arrête aussi le Play In Editor : en PIE, utiliser P. */
+	/** Touches qui ouvrent le menu pause (lues au démarrage). En PIE, Échap arrête la partie : changer le raccourci « Stop » de l'éditeur pour tester. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Pause")
 	TArray<FKey> PauseKeys;
 
