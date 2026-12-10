@@ -7,6 +7,7 @@
 #include "Engine/SimpleConstructionScript.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInterface.h"
+#include "System/MaterialAnimParams.h"
 
 namespace
 {
@@ -38,12 +39,15 @@ UStaticMeshComponent* AInventoryPreviewActor::AddPreviewMesh(UStaticMesh* Mesh, 
 	Comp->SetRelativeTransform(RelativeTransform);
 	Comp->RegisterComponent();
 	AddInstanceComponent(Comp);
+	// Tenu = inanimé : le WPO des matériaux (nage, ondulation, idle de l'embryon) est coupé.
+	FIH2MaterialCPD::Set(Comp, FIH2MaterialCPD::AnimEnabled, 0.f);
 
 	LocalBounds += Mesh->GetBoundingBox().TransformBy(RelativeTransform);
 	return Comp;
 }
 
-void AInventoryPreviewActor::BuildFrom(TSubclassOf<AActor> ActorClass, UStaticMesh* OverrideMesh, const FVector& PreviewScale, UMaterialInterface* OverlayMaterial)
+void AInventoryPreviewActor::BuildFrom(TSubclassOf<AActor> ActorClass, UStaticMesh* OverrideMesh, const FVector& PreviewScale, UMaterialInterface* OverlayMaterial,
+	UStaticMesh* RootMeshVariant)
 {
 	LocalBounds = FBox(ForceInit);
 	TArray<UStaticMeshComponent*> Built;
@@ -81,9 +85,11 @@ void AInventoryPreviewActor::BuildFrom(TSubclassOf<AActor> ActorClass, UStaticMe
 				Relative = Relative * Parent->GetRelativeTransform();
 			}
 			Relative = Relative * RootTransform;
-			if (UStaticMeshComponent* Comp = AddPreviewMesh(Template->GetStaticMesh(), Relative))
+			// La racine peut recevoir la variante tirée ; elle garde alors ses propres matériaux.
+			const bool bUseVariant = RootMeshVariant && Template == CDORoot;
+			if (UStaticMeshComponent* Comp = AddPreviewMesh(bUseVariant ? RootMeshVariant : Template->GetStaticMesh().Get(), Relative))
 			{
-				for (int32 Index = 0; Index < Template->GetNumMaterials(); ++Index)
+				for (int32 Index = 0; !bUseVariant && Index < Template->GetNumMaterials(); ++Index)
 				{
 					Comp->SetMaterial(Index, Template->GetMaterial(Index));
 				}

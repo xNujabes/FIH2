@@ -22,6 +22,7 @@ static TAutoConsoleVariable<bool> CVarKelpDrawAttachDebug(
 AKelp::AKelp()
 {
 	Mesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+	MaterialWPOType = EMaterialWPOType::Fucus; // ondulation MF_FucusSway, rejouée par la surbrillance
 	
 	AttachConstraint = CreateDefaultSubobject<UPhysicsConstraintComponent>(TEXT("AttachConstraint"));
 	AttachConstraint->SetupAttachment(Mesh);

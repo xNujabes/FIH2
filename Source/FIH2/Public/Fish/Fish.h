@@ -126,6 +126,29 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fish|Status", meta = (ClampMin = "1", ClampMax = "3"))
 	int32 SatietyHunger = 3;
 
+	/** Mesh de l'alevin (même longueur que l'adulte) ; vide = le mesh adulte sert aussi à l'alevin. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fish|Growth")
+	TObjectPtr<UStaticMesh> FryMesh;
+
+	/**
+	 * ANIM_NAGE_VITESSE_PLEINE : fraction de la vitesse max (UFishSteeringMovement) à partir de laquelle le matériau
+	 * joue la nage complète ; en dessous, il mélange idle et nage.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fish|Anim", meta = (ClampMin = "0.05", ClampMax = "1"))
+	float SwimAnimFullSpeedFraction = 0.6f;
+
+	/** ANIM_FONDU [1/s] : vitesse de transition idle ↔ nage ↔ se débat. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fish|Anim", meta = (ClampMin = "0.5", ClampMax = "20"))
+	float AnimBlendSpeed = 4.f;
+
+	/** ANIM_PAS [s] : intervalle de mise à jour des paramètres d'animation du matériau. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fish|Anim", meta = (ClampMin = "0.02", ClampMax = "0.5"))
+	float AnimUpdateInterval = 0.1f;
+
+	/** FAMINE_TEINTE par niveau de faim (index = Hunger 0..3) : 0 = couleur normale, 1 = rouge de famine. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fish|Anim")
+	TArray<float> FamineTintByHunger = {1.f, 0.5f, 0.f, 0.f};
+
 	/** Croissance de l'alevin : 0 à la naissance, 1 = adulte (piloté par UEcosystemSubsystem, comme le kelp). */
 	UPROPERTY(BlueprintReadOnly, VisibleInstanceOnly, Category = "Fish|Growth")
 	float GrowthProgress = 1.f;
@@ -191,6 +214,24 @@ public:
 	/** Fixe la croissance (0–1). Diffuse OnGrowthProgressChanged seulement si le pourcentage entier change. */
 	UFUNCTION(BlueprintCallable, Category = "Fish|Growth")
 	void SetGrowthProgress(float InProgress);
+
+private:
+	/** Mesh adulte (celui du Blueprint), mémorisé au BeginPlay pour basculer alevin ↔ adulte. */
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> AdultMesh;
+
+	FTimerHandle AnimTimer;
+	float SwimAnim = 0.f;
+	float StruggleAnim = 0.f;
+
+	/** Nage / se débat : lissés à partir de la vitesse et de l'état « tenu ». */
+	void UpdateMaterialAnim();
+	/** Teinte de famine selon Hunger. */
+	void UpdateFamineTint();
+	/** Mesh alevin tant que la croissance n'est pas finie, adulte ensuite. */
+	void ApplyGrowthMesh();
+
+public:
 
 	virtual FText GetName_Implementation() override;
 	virtual FText GetDescription_Implementation() override;

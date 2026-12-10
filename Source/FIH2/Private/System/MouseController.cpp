@@ -8,6 +8,8 @@
 #include "InputAction.h"
 #include "Fish/Fish.h"
 #include "Inanimate/Kelp.h"
+#include "Inanimate/Inanimate.h"
+#include "Engine/StaticMesh.h"
 #include "PhysicsEngine/PhysicsHandleComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Components/MeshComponent.h"
@@ -638,7 +640,9 @@ bool AMouseController::BeginInventoryPlacement(int32 EntryIndex)
 	{
 		return false;
 	}
-	PlacementPreview->BuildFrom(Entry.ActorClass, Entry.PreviewMesh, Entry.PreviewScale, SelectionOverlayMaterial);
+	// Objets à variantes (pierres, grains, fucus) : la variante est tirée maintenant, pour que l'aperçu montre l'objet qui sera posé.
+	PlacingVariantMesh = AInanimate::PickRandomMeshVariant(Entry.ActorClass);
+	PlacementPreview->BuildFrom(Entry.ActorClass, Entry.PreviewMesh, Entry.PreviewScale, SelectionOverlayMaterial, PlacingVariantMesh);
 	PlacementPreview->SetActorHiddenInGame(true); // montré dès qu'un point valide est visé
 
 	PlacingEntryIndex = EntryIndex;
@@ -755,10 +759,23 @@ void AMouseController::PlaceFromInventory()
 	// Pose à l'emplacement de l'aperçu. Échelle 1 : l'acteur garde l'échelle de sa classe (un kelp repart petit et pousse).
 	const FVector Location = PlacementPreview->GetActorLocation();
 	const FRotator Rotation = PlacementPreview->GetActorRotation();
+	UStaticMesh* Variant = PlacingVariantMesh;
+	PlacingVariantMesh = nullptr;
 	EndPlacement();
 
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	// La variante de l'aperçu est imposée avant BeginPlay : l'objet posé est celui que le joueur avait en main.
+	if (Variant)
+	{
+		Params.CustomPreSpawnInitialization = [Variant](AActor* Spawned)
+		{
+			if (AInanimate* Inanimate = Cast<AInanimate>(Spawned))
+			{
+				Inanimate->ApplyMeshVariant(Variant);
+			}
+		};
+	}
 	AActor* Placed = GetWorld()->SpawnActor<AActor>(Entry.ActorClass, Location, Rotation, Params);
 	if (!Placed)
 	{

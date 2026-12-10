@@ -207,6 +207,9 @@ private:
 	TObjectPtr<AInventoryPreviewActor> PlacementPreview;
 
 	int32 PlacingEntryIndex = INDEX_NONE;
+	/** Variante de mesh tirée pour l'objet en main (AInanimate::MeshVariants) : l'aperçu et l'objet posé l'utilisent. */
+	UPROPERTY(Transient)
+	TObjectPtr<UStaticMesh> PlacingVariantMesh;
 	/** Le bouton gauche est encore enfoncé depuis l'appui sur l'inventaire : son relâchement décide clic ou glisser-déposer. */
 	bool bPlacementPressPending = false;
 	/** Premier placement de l'aperçu : collé au curseur, sans lissage. */
