@@ -3,6 +3,7 @@
 #include "Inanimate/Kelp.h"
 #include "Bonus/Food.h"
 #include "Components/StaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "TimerManager.h"
 #include "PhysicsEngine/PhysicsConstraintComponent.h"
@@ -56,7 +57,7 @@ void AKelp::BeginPlay()
 	if (bStartMature)
 	{
 		GrowthProgress = 1.0f;
-		SetActorScale3D(MatureScale);
+		ApplyScaleKeepingBase(MatureScale);
 		OnMatured();
 	}
 	else
@@ -106,7 +107,8 @@ bool AKelp::TryAttachWithTrace(float TraceUp, float TraceDown, bool bScaleBySize
 {
 	if (bIsAttached) return true;
 	const FTransform MeshXf = Mesh->GetComponentTransform();
-	const FVector Base = MeshXf.TransformPosition(BaseLocalOffset); // includes scale and rotation
+	const FVector BaseLocal = GetBaseLocalPoint();
+	const FVector Base = MeshXf.TransformPosition(BaseLocal); // includes scale and rotation
 
 	const float SizeScale = bScaleBySize ? FMath::Abs(MeshXf.GetScale3D().Z) : 1.f;
 	const FVector Start = Base + FVector::UpVector * TraceUp * SizeScale;
@@ -164,7 +166,7 @@ bool AKelp::TryAttachWithTrace(float TraceUp, float TraceDown, bool bScaleBySize
 	// Snap: upright, base on the impact point
 	const FRotator NewRot(0.f, GetActorRotation().Yaw, 0.f);
 	const FTransform Rotated(NewRot, FVector::ZeroVector, GetActorScale3D());
-	const FVector NewLoc = Hit.ImpactPoint - Rotated.TransformPosition(BaseLocalOffset);
+	const FVector NewLoc = Hit.ImpactPoint - Rotated.TransformPosition(BaseLocal);
 
 	Mesh->SetPhysicsLinearVelocity(FVector::ZeroVector);
 	Mesh->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
@@ -185,10 +187,55 @@ bool AKelp::TryAttachWithTrace(float TraceUp, float TraceDown, bool bScaleBySize
 	SetActorTickEnabled(false);
 	bIsAttached = true;
 	AttachedSupport = SupportActor;
+	AttachedSupportComp = SupportComp;
+	AnchorWorldPoint = Hit.ImpactPoint;
 	StrainTimer = 0.f;
 	UE_LOG(LogKelp, Verbose, TEXT("[Kelp %s] Attached to %s"), *GetNameSafe(this), *GetNameSafe(SupportActor));
 	OnAttachedToSupport.Broadcast(this);
 	return true;
+}
+
+FVector AKelp::GetBaseLocalPoint() const
+{
+	FVector BaseLocal = BaseLocalOffset;
+	if (bAutoBaseFromMeshBounds && Mesh && Mesh->GetStaticMesh())
+	{
+		// Centre de la face inférieure des bornes du mesh : le pied du kelp, quel que soit le pivot du modèle.
+		const FBox MeshBox = Mesh->GetStaticMesh()->GetBoundingBox();
+		BaseLocal += FVector(MeshBox.GetCenter().X, MeshBox.GetCenter().Y, MeshBox.Min.Z);
+	}
+	return BaseLocal;
+}
+
+void AKelp::ApplyScaleKeepingBase(const FVector& NewScale)
+{
+	if (!bIsAttached || !Mesh)
+	{
+		SetActorScale3D(NewScale);
+		return;
+	}
+
+	// Le joint fige la position relative du kelp : on le retire, on change l'échelle, on replace la base
+	// sur le point d'ancrage, puis on recrée le joint. Sans cela, l'échelle se fait autour du pivot
+	// et le pied du kelp s'enfonce dans le sol pendant la croissance.
+	AttachConstraint->BreakConstraint();
+	SetActorScale3D(NewScale);
+
+	const FTransform ScaledXf(GetActorRotation(), FVector::ZeroVector, NewScale);
+	SetActorLocation(AnchorWorldPoint - ScaledXf.TransformPosition(GetBaseLocalPoint()), false, nullptr, ETeleportType::TeleportPhysics);
+
+	UPrimitiveComponent* SupportComp = AttachedSupportComp.Get();
+	if (SupportComp)
+	{
+		AttachConstraint->SetWorldLocation(AnchorWorldPoint);
+		AttachConstraint->SetConstrainedComponents(SupportComp, NAME_None, Mesh, NAME_None);
+	}
+
+	if (!SupportComp || !AttachConstraint->ConstraintInstance.IsValidConstraintInstance())
+	{
+		UE_LOG(LogKelp, Warning, TEXT("[Kelp %s] Re-anchor after growth FAILED: support lost, kelp detached"), *GetNameSafe(this));
+		Detach();
+	}
 }
 
 void AKelp::Detach()
@@ -201,6 +248,7 @@ void AKelp::Detach()
 	AttachConstraint->BreakConstraint();
 	bIsAttached = false;
 	AttachedSupport = nullptr;
+	AttachedSupportComp = nullptr;
 	StrainTimer = 0.f;
 	Mesh->WakeAllRigidBodies();
 	SetActorTickEnabled(true);
@@ -278,12 +326,12 @@ void AKelp::StartGrowth()
 	CurrentGrowthTime = 0.0f;
 
 	const FVector StartingScale = bScaleHeightOnly ? FVector(MatureScale.X, MatureScale.Y, InitialScale.Z) : InitialScale;
-	SetActorScale3D(StartingScale);
+	ApplyScaleKeepingBase(StartingScale);
 
 	if (GrowthDuration <= 0.0f)
 	{
 		GrowthProgress = 1.0f;
-		SetActorScale3D(MatureScale);
+		ApplyScaleKeepingBase(MatureScale);
 		OnMatured();
 	}
 	else
@@ -306,7 +354,7 @@ void AKelp::SetGrowthProgress(float InProgress)
 	{
 		NewScale = FMath::Lerp(InitialScale, MatureScale, GrowthProgress);
 	}
-	SetActorScale3D(NewScale);
+	ApplyScaleKeepingBase(NewScale);
 
 	OnGrowthProgressChanged.Broadcast(this, GrowthProgress);
 	FInteractableEvents::NotifyInfoChanged(this);
@@ -332,7 +380,7 @@ void AKelp::UpdateGrowth()
 	{
 		NewScale = FMath::Lerp(InitialScale, MatureScale, GrowthProgress);
 	}
-	SetActorScale3D(NewScale);
+	ApplyScaleKeepingBase(NewScale);
 
 	OnGrowthProgressChanged.Broadcast(this, GrowthProgress);
 	FInteractableEvents::NotifyInfoChanged(this);
