@@ -37,7 +37,8 @@ AMouseController::AMouseController()
 	bEnableClickEvents = true;
 	bEnableMouseOverEvents = true;
 
-	PauseKeys = { EKeys::Escape, EKeys::P, EKeys::Gamepad_Special_Right };
+	// Échap (clavier) et Start (manette) ouvrent / referment le menu pause ; P n'est plus utilisé.
+	PauseKeys = { EKeys::Escape, EKeys::Gamepad_Special_Right };
 
 	// Caméra du jeu : garde la vue au-dessus du fond de la cuve (bug « caméra sous le sol »).
 	PlayerCameraManagerClass = AFIH2PlayerCameraManager::StaticClass();
