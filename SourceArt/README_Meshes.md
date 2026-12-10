@@ -54,11 +54,50 @@ Les matériaux portent les noms attendus dans Unreal ; dans Blender ce sont de s
 
 ## Notes par asset
 
-- **Fucus** : frondes en rubans fermés à section losange (nervure centrale visible), 3 à 4 segments par fronde, pointes renflées et bifides. Sockets `Fruit_0`, `Fruit_1`, `Fruit_2` aux pointes les plus hautes (pas de socket sur le jeune). Collision : capsule, à faire dans Unreal.
+- **Fucus** : frondes en rubans fermés à section losange (nervure centrale visible), 3 à 4 segments par fronde, pointes renflées et bifides. Sockets `Fruit_0`, `Fruit_1`, `Fruit_2` aux pointes les plus hautes (pas de socket sur le jeune). Collision : boîte simple (posée par `ue_import_meshes.py`).
 - **Vésicule** : surfaces fermées et étanches (0 arête non-manifold), prêtes pour la fracture GC_Food. L'état pourri se fait dans le matériau.
-- **Pierres** : enveloppes convexes à larges facettes, base plate. La teinte est en couleur de vertex : M_SeabedRock doit multiplier sa couleur par `VertexColor` pour en profiter (aujourd'hui il ne le fait pas).
+- **Pierres** : enveloppes convexes à larges facettes, base plate. La teinte est en couleur de vertex : elle est appliquée par `MI_Stone` (M_PaletteTint = palette × VertexColor).
 - **Poissons** : corps en sections verticales régulières (14 boucles pour l'adulte, 9 pour l'alevin) ; nageoires en plans à 2 faces ; 5 bandes sombres. Slot 1 = nageoires (permet des nageoires translucides pour l'alevin ; peut recevoir le même matériau que le corps). Le WPO doit être dans une Material Function partagée par les deux slots.
 - **Alevin** : modélisé à la même longueur nominale que l'adulte (0,35 m) avec les mêmes axe et pivot. Une même échelle dans BP_Fish donne donc la même longueur pour les deux meshes : pas de saut de taille au passage alevin → adulte.
-- **Échelle** : l'ancien SM_Fish_ConvictTang mesure 1 m. Le sar fait 0,35 m : prévoir l'échelle dans BP_Fish (environ × 2,9 pour garder la taille actuelle à l'écran).
+- **Échelle** : l'ancien SM_Fish_ConvictTang mesure 1 m. Le sar fait 0,35 m : il est importé à × 2,857 (voir plus bas), BP_Fish garde son échelle 2.
 - **Œuf** : 3 meshes à placer au même endroit dans BP_FishEgg (aucun décalage à saisir). L'œuf mort ne demande pas de mesh à part.
-- **Fond prolongé** : `SM_SeabedOuter` est un anneau soudé au bord de `SM_SeabedTank` (les 136 sommets du bord sont communs, aucune fente), qui s'étend jusqu'à 900 × 900 et remonte doucement vers l'horizon avec des crêtes basses. `SM_SeabedTank` n'est pas modifié (collision, tag SupportSurface et zone de jeu inchangés). L'anneau peut se passer de collision.
+- **Fond prolongé** : `SM_SeabedOuter` est un anneau soudé au bord de `SM_SeabedTank` (les 136 sommets du bord sont communs, aucune fente), qui s'étend jusqu'à 900 × 900 et remonte doucement vers l'horizon avec des crêtes basses. `SM_SeabedTank` n'est pas modifié (collision, tag SupportSurface et zone de jeu inchangés). Il garde une collision complexe : `ADecorScatter` s'en sert pour poser le décor.
+
+## Import dans Unreal
+
+Deux scripts Python éditeur, relançables (Outils > Exécuter un script Python, ou via le MCP Unreal) :
+
+1. `_Scripts/ue_build_materials.py` : fonctions WPO (`MF_FishSwim`, `MF_FucusSway`, `MF_EggEmbryoIdle`), matériaux maîtres et instances `MI_*` dans `/Game/Material`, et WPO rejoué par `M_SelectionOverlay` (la surbrillance suit le mesh animé).
+2. `_Scripts/ue_import_meshes.py` : import des FBX, palette (Nearest, sans mips), matériaux et collisions.
+
+Le jeu est à l'échelle des anciens placeholders, pas à l'échelle réelle. L'import rattrape l'écart pour qu'aucun réglage de gameplay ne bouge :
+
+| Famille | Taille réelle | × import | Taille en jeu (échelle 1) | Placeholder remplacé |
+|---|---|---|---|---|
+| Fucus | 0,5 m | 2 | 1 m | cube 1 m (BP_Kelp, MatureScale 1) |
+| Vésicule | 2 cm | 50 | 1 m | cube 1 m (BP_Food) |
+| Sar, alevin | 0,35 m | 2,857 | 1 m (2 m avec l'échelle de BP_Fish) | SM_Fish_ConvictTang |
+| Œuf | rayon 2 cm | 25 | rayon 50 cm | sphère de base (EggScale) |
+| Pierres | 0,17 – 0,57 m | 5 | 0,9 – 2,9 m | cube (BP_Stone passe à l'échelle 1) |
+| Grains de sable | ~1,2 cm | 80 | ~1 m | sphère 1 m (GrainDiameter 100) |
+| SM_SeabedOuter | – | 1 | comme SM_SeabedTank | – |
+
+Les amplitudes des animations sont exprimées en cm du mesh importé (paramètres des matériaux).
+
+### Paramètres d'animation (Custom Primitive Data)
+
+Le code pilote les matériaux par Custom Primitive Data ; index dans `Source/FIH2/Public/System/MaterialAnimParams.h` :
+
+| Index | Poisson | Œuf (embryon) | Autres |
+|---|---|---|---|
+| 0 | SwimPhase (phase aléatoire) | – | – |
+| 1 | SwimAmount 0 idle → 1 nage | IdleAmount (0 = œuf tenu) | – |
+| 2 | Struggle 0 → 1 (tenu) | Dead (coque) | – |
+| 3 | Famine 0 → 1 (FamineTintByHunger) | – | Rot (vésicule) |
+| 4 | Highlight (réservé) | – | – |
+| 5 | WPOType lu par M_SelectionOverlay | | |
+| 6 | AnimEnabled (0 dans l'aperçu d'inventaire) | | |
+
+### Variantes
+
+`AInanimate::MeshVariants` (renseigné dans BP_Kelp, BP_Stone, BP_Sand) : une variante est tirée au hasard à l'apparition. Pour un objet posé depuis l'inventaire, elle est tirée dès la prise en main, et l'aperçu montre le mesh qui sera posé. Le décor hors cuve (`ADecorScatter`, en HISM) reprend les mêmes meshes.
