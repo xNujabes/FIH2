@@ -55,6 +55,11 @@ void AFood::BeginPlay()
 			StartGrowth();
 		}
 		else
+		else if (Cast<AKelp>(GetOwner()))
+		{
+			// Fruit que le kelp vient de faire apparaître : AttachToKelp suit juste après le SpawnActor.
+			// Ne pas passer en Detached ici (physique + mangeable), sinon un poisson le casse dès son apparition.
+		}
 		{
 			// Standalone food placed in level without parent: default to detached physics behavior
 			CurrentGrowthState = EFoodGrowthState::Detached;
@@ -265,12 +270,16 @@ void AFood::DetachFruit()
 
 	// Détacher AVANT de retirer l'échelle absolue : sinon l'échelle relative est réinterprétée dans l'espace du kelp
 	// (échelle non uniforme, ex. 1 x 1 x 15) et, si le kelp est penché, la transformation du fruit se cisaille.
+	// Un fruit détaché pendant sa croissance (ex. saisi au clic) garde sa taille du moment, au lieu de sauter à
+	// MatureGrowthScale. L'échelle de la racine est absolue tant qu'il est attaché : c'est déjà son échelle monde.
+	const FVector DetachedScale = (CurrentGrowthState == EFoodGrowthState::Growing) ? GetActorScale3D() : MatureGrowthScale;
+
 	DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 	if (PhysicsProxy)
 	{
 		PhysicsProxy->SetAbsolute(false, false, false);
 	}
-	SetActorScale3D(MatureGrowthScale);
+	SetActorScale3D(DetachedScale);
 
 	if (PhysicsProxy)
 	{
@@ -423,7 +432,8 @@ void AFood::TriggerBreak_Implementation(AActor* BreakInstigator, FVector HitLoca
 	{
 		// Échelle monde attendue des fragments (échelle du fruit x échelle relative du GC), réappliquée après le
 		// détachement pour qu'une transformation déformée par un parent non uniforme ne passe pas aux morceaux.
-		const FVector FruitScale = (CurrentGrowthState == EFoodGrowthState::Growing) ? GetActorScale3D() : MatureGrowthScale;
+		// Fruit encore sur le kelp et mûr : échelle de maturité ; sinon (en croissance, ou détaché avec sa taille du moment) : échelle actuelle.
+		const FVector FruitScale = (CurrentGrowthState == EFoodGrowthState::FullyGrown) ? MatureGrowthScale : GetActorScale3D();
 		const FVector FragmentScale = FruitScale * GeometryCollection->GetRelativeScale3D();
 		GeometryCollection->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 		GeometryCollection->SetWorldScale3D(FragmentScale);
