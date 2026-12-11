@@ -8,6 +8,8 @@
 #include "InputAction.h"
 #include "Fish/Fish.h"
 #include "Inanimate/Kelp.h"
+#include "Inanimate/Inanimate.h"
+#include "Engine/StaticMesh.h"
 #include "PhysicsEngine/PhysicsHandleComponent.h"
 #include "GameFramework/SpringArmComponent.h"
 #include "Components/MeshComponent.h"
@@ -20,6 +22,7 @@
 #include "System/InventorySubsystem.h"
 #include "System/FIH2PlayerCameraManager.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/BoxComponent.h"
 #include "Engine/World.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -570,6 +573,8 @@ void AMouseController::UpdateDragTarget(float DeltaTime)
 	{
 		Target = Hit.ImpactPoint;
 	}
+	// Un objet tenu ne sort jamais de l'eau de la cuve (bug « poisson posé hors de la zone »).
+	Target = ClampToPlayArea(Target);
 
 	PhysicsHandle->SetTargetLocation(Target);
 	
@@ -638,7 +643,9 @@ bool AMouseController::BeginInventoryPlacement(int32 EntryIndex)
 	{
 		return false;
 	}
-	PlacementPreview->BuildFrom(Entry.ActorClass, Entry.PreviewMesh, Entry.PreviewScale, SelectionOverlayMaterial);
+	// Objets à variantes (pierres, grains, fucus) : la variante est tirée maintenant, pour que l'aperçu montre l'objet qui sera posé.
+	PlacingVariantMesh = AInanimate::PickRandomMeshVariant(Entry.ActorClass);
+	PlacementPreview->BuildFrom(Entry.ActorClass, Entry.PreviewMesh, Entry.PreviewScale, SelectionOverlayMaterial, PlacingVariantMesh);
 	PlacementPreview->SetActorHiddenInGame(true); // montré dès qu'un point valide est visé
 
 	PlacingEntryIndex = EntryIndex;
@@ -691,7 +698,32 @@ bool AMouseController::ComputePlacementTarget(FVector& OutLocation) const
 		const float Offset = PlacementPreview ? PlacementPreview->GetBottomOffset() : 0.f;
 		OutLocation = Hit.ImpactPoint + Hit.ImpactNormal * Offset;
 	}
+	// L'objet de l'inventaire est posé dans l'eau de la cuve, jamais dehors.
+	OutLocation = ClampToPlayArea(OutLocation);
 	return true;
+}
+
+FVector AMouseController::ClampToPlayArea(const FVector& Location) const
+{
+	const APawn* ViewPawn = GetPawn();
+	if (!ViewPawn || PlayAreaComponentName == NAME_None)
+	{
+		return Location;
+	}
+
+	TArray<UBoxComponent*> Boxes;
+	ViewPawn->GetComponents<UBoxComponent>(Boxes);
+	for (const UBoxComponent* Box : Boxes)
+	{
+		if (Box && Box->GetFName() == PlayAreaComponentName)
+		{
+			// Boîte d'eau réduite de la marge (sans s'inverser si la marge dépasse la demi-taille).
+			const FBox Area = Box->Bounds.GetBox();
+			const FVector Margin = FVector(PlayAreaMargin).ComponentMin(Area.GetExtent());
+			return FBox(Area.Min + Margin, Area.Max - Margin).GetClosestPointTo(Location);
+		}
+	}
+	return Location;
 }
 
 void AMouseController::UpdatePlacement(float DeltaTime)
@@ -755,10 +787,23 @@ void AMouseController::PlaceFromInventory()
 	// Pose à l'emplacement de l'aperçu. Échelle 1 : l'acteur garde l'échelle de sa classe (un kelp repart petit et pousse).
 	const FVector Location = PlacementPreview->GetActorLocation();
 	const FRotator Rotation = PlacementPreview->GetActorRotation();
+	UStaticMesh* Variant = PlacingVariantMesh;
+	PlacingVariantMesh = nullptr;
 	EndPlacement();
 
 	FActorSpawnParameters Params;
 	Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AdjustIfPossibleButAlwaysSpawn;
+	// La variante de l'aperçu est imposée avant BeginPlay : l'objet posé est celui que le joueur avait en main.
+	if (Variant)
+	{
+		Params.CustomPreSpawnInitialization = [Variant](AActor* Spawned)
+		{
+			if (AInanimate* Inanimate = Cast<AInanimate>(Spawned))
+			{
+				Inanimate->ApplyMeshVariant(Variant);
+			}
+		};
+	}
 	AActor* Placed = GetWorld()->SpawnActor<AActor>(Entry.ActorClass, Location, Rotation, Params);
 	if (!Placed)
 	{

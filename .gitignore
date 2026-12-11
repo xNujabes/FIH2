@@ -44,6 +44,7 @@
 # Precompiled Assets
 SourceArt/**/*.png
 SourceArt/**/*.tga
+!SourceArt/Shared/T_FIH2_Palette.png
 
 # Binary Files
 Binaries/*
