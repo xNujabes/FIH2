@@ -66,13 +66,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Selection|Focus", meta = (ClampMin = "0"))
 	float FocusDuration = 0.6f;
 
-	/** FOCUS_DISTANCE_FACTEUR : distance caméra = rayon des bornes de l'acteur × ce facteur. */
+	/** FOCUS_DISTANCE_FACTEUR : distance caméra = rayon des bornes de l'acteur × ce facteur. [1–6] (avant : 4) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Selection|Focus", meta = (ClampMin = "0.5"))
-	float FocusDistanceFactor = 4.f;
+	float FocusDistanceFactor = 2.5f;
 
-	/** FOCUS_DISTANCE_MIN [cm] : distance caméra minimale (petits objets). */
+	/** FOCUS_DISTANCE_MIN [cm] : distance caméra minimale (petits objets, ex. un poisson). [50–400] (avant : 300) */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Selection|Focus", meta = (ClampMin = "0"))
-	float FocusMinArmLength = 300.f;
+	float FocusMinArmLength = 120.f;
 
 	UFUNCTION(BlueprintCallable, Category = "Selection")
 	void SelectActor(AActor* Actor);
