@@ -11,6 +11,7 @@
 #include "Perception/AISense_Sight.h"
 #include "System/FIH2Log.h"
 #include "System/GameplayEvents.h"
+#include "System/MaterialAnimParams.h"
 
 AFood::AFood()
 {
@@ -54,12 +55,12 @@ void AFood::BeginPlay()
 		{
 			StartGrowth();
 		}
-		else
 		else if (Cast<AKelp>(GetOwner()))
 		{
 			// Fruit que le kelp vient de faire apparaître : AttachToKelp suit juste après le SpawnActor.
 			// Ne pas passer en Detached ici (physique + mangeable), sinon un poisson le casse dès son apparition.
 		}
+		else
 		{
 			// Standalone food placed in level without parent: default to detached physics behavior
 			CurrentGrowthState = EFoodGrowthState::Detached;
@@ -111,6 +112,7 @@ void AFood::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(FullyGrownTimerHandle);
 	GetWorldTimerManager().ClearTimer(DetachedFallbackTimerHandle);
 	GetWorldTimerManager().ClearTimer(DecayTimerHandle);
+	GetWorldTimerManager().ClearTimer(DecayVisualTimerHandle);
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -268,12 +270,12 @@ void AFood::DetachFruit()
 	GetWorldTimerManager().ClearTimer(GrowthTimerHandle);
 	GetWorldTimerManager().ClearTimer(FullyGrownTimerHandle);
 
-	// Détacher AVANT de retirer l'échelle absolue : sinon l'échelle relative est réinterprétée dans l'espace du kelp
-	// (échelle non uniforme, ex. 1 x 1 x 15) et, si le kelp est penché, la transformation du fruit se cisaille.
 	// Un fruit détaché pendant sa croissance (ex. saisi au clic) garde sa taille du moment, au lieu de sauter à
 	// MatureGrowthScale. L'échelle de la racine est absolue tant qu'il est attaché : c'est déjà son échelle monde.
 	const FVector DetachedScale = (CurrentGrowthState == EFoodGrowthState::Growing) ? GetActorScale3D() : MatureGrowthScale;
 
+	// Détacher AVANT de retirer l'échelle absolue : sinon l'échelle relative est réinterprétée dans l'espace du kelp
+	// (échelle non uniforme, ex. 1 x 1 x 15) et, si le kelp est penché, la transformation du fruit se cisaille.
 	DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
 	if (PhysicsProxy)
 	{
@@ -347,11 +349,23 @@ void AFood::StartDecay()
 	else
 	{
 		GetWorldTimerManager().SetTimer(DecayTimerHandle, this, &AFood::HandleDecayExpired, DecayDuration, false);
+		// Le fruit brunit progressivement jusqu'à sa disparition.
+		UpdateDecayVisual();
+		GetWorldTimerManager().SetTimer(DecayVisualTimerHandle, this, &AFood::UpdateDecayVisual, DecayVisualUpdateInterval, true);
 	}
+}
+
+void AFood::UpdateDecayVisual()
+{
+	const float Elapsed = GetWorldTimerManager().GetTimerElapsed(DecayTimerHandle);
+	const float DecayAlpha = (DecayDuration > 0.0f && Elapsed >= 0.0f) ? FMath::Clamp(Elapsed / DecayDuration, 0.0f, 1.0f) : 1.0f;
+	// M_FucusVesicle lit Rot sur le même index que la teinte de famine du poisson (voir System/MaterialAnimParams.h).
+	FIH2MaterialCPD::Set(Mesh, FIH2MaterialCPD::Tint, DecayAlpha);
 }
 
 void AFood::HandleDecayExpired()
 {
+	GetWorldTimerManager().ClearTimer(DecayVisualTimerHandle);
 	if (!bIsEaten)
 	{
 		Destroy();
@@ -402,6 +416,7 @@ void AFood::TriggerEat_Implementation(AActor* EatInstigator, FVector HitLocation
 		GetWorldTimerManager().ClearTimer(FullyGrownTimerHandle);
 		GetWorldTimerManager().ClearTimer(DetachedFallbackTimerHandle);
 		GetWorldTimerManager().ClearTimer(DecayTimerHandle);
+		GetWorldTimerManager().ClearTimer(DecayVisualTimerHandle);
 
 		// If eaten while still attached to Kelp, detach cleanly and notify listeners
 		if (GetAttachParentActor())
