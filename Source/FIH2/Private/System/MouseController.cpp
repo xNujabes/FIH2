@@ -22,6 +22,7 @@
 #include "System/InventorySubsystem.h"
 #include "System/FIH2PlayerCameraManager.h"
 #include "Camera/PlayerCameraManager.h"
+#include "Components/BoxComponent.h"
 #include "Engine/World.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/LocalPlayer.h"
@@ -572,6 +573,8 @@ void AMouseController::UpdateDragTarget(float DeltaTime)
 	{
 		Target = Hit.ImpactPoint;
 	}
+	// Un objet tenu ne sort jamais de l'eau de la cuve (bug « poisson posé hors de la zone »).
+	Target = ClampToPlayArea(Target);
 
 	PhysicsHandle->SetTargetLocation(Target);
 	
@@ -695,7 +698,32 @@ bool AMouseController::ComputePlacementTarget(FVector& OutLocation) const
 		const float Offset = PlacementPreview ? PlacementPreview->GetBottomOffset() : 0.f;
 		OutLocation = Hit.ImpactPoint + Hit.ImpactNormal * Offset;
 	}
+	// L'objet de l'inventaire est posé dans l'eau de la cuve, jamais dehors.
+	OutLocation = ClampToPlayArea(OutLocation);
 	return true;
+}
+
+FVector AMouseController::ClampToPlayArea(const FVector& Location) const
+{
+	const APawn* ViewPawn = GetPawn();
+	if (!ViewPawn || PlayAreaComponentName == NAME_None)
+	{
+		return Location;
+	}
+
+	TArray<UBoxComponent*> Boxes;
+	ViewPawn->GetComponents<UBoxComponent>(Boxes);
+	for (const UBoxComponent* Box : Boxes)
+	{
+		if (Box && Box->GetFName() == PlayAreaComponentName)
+		{
+			// Boîte d'eau réduite de la marge (sans s'inverser si la marge dépasse la demi-taille).
+			const FBox Area = Box->Bounds.GetBox();
+			const FVector Margin = FVector(PlayAreaMargin).ComponentMin(Area.GetExtent());
+			return FBox(Area.Min + Margin, Area.Max - Margin).GetClosestPointTo(Location);
+		}
+	}
+	return Location;
 }
 
 void AMouseController::UpdatePlacement(float DeltaTime)

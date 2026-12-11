@@ -159,6 +159,16 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Inventory", meta = (ClampMin = "0"))
 	float PlacementFollowSpeed = 20.f;
 
+	// ---------------------------------------------------------------- Zone de jeu
+	/** ZONE_COMPOSANT : nom du composant boîte du pion (BP_Tank) qui délimite l'eau de la cuve.
+	 *  Un objet tenu (glissé ou posé depuis l'inventaire) ne peut pas en sortir. Vide = pas de limite. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|Zone")
+	FName PlayAreaComponentName = TEXT("Water");
+
+	/** ZONE_MARGE [cm] : distance minimale entre l'objet tenu et les bords de la zone. [0–100] */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interaction|Zone", meta = (ClampMin = "0"))
+	float PlayAreaMargin = 20.f;
+
 	/**
 	 * Fait apparaître l'objet de la ligne EntryIndex déjà tenu sous le curseur (aperçu inanimé).
 	 * Rien n'est décompté avant la pose. false si la ligne est épuisée ou si le menu pause est ouvert.
@@ -220,6 +230,8 @@ private:
 	void UpdatePlacement(float DeltaTime);
 	/** Point visé par le curseur pour l'objet tenu (même règle que le glisser : rayon × GrabAlpha, coupé par le décor). */
 	bool ComputePlacementTarget(FVector& OutLocation) const;
+	/** Ramène un point dans la zone de jeu (boîte d'eau du pion, réduite de PlayAreaMargin). Sans zone : inchangé. */
+	FVector ClampToPlayArea(const FVector& Location) const;
 	/** Pose l'objet tenu : crée le vrai acteur (qui s'anime), décompte l'inventaire. Définitif. */
 	void PlaceFromInventory();
 	/** Détruit l'aperçu et oublie la ligne tenue. */
