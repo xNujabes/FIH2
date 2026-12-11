@@ -42,10 +42,15 @@ CPD = dict(SwimPhase=0, SwimAmount=1, Struggle=2, Famine=3, Highlight=4, WPOType
 FISH_HLSL = """
 float m = saturate(VC.r);
 float g = saturate(VC.g);
-float freq = lerp(IdleFreq, SwimFreq, Swim);
-float amp  = lerp(IdleAmp, SwimAmp, Swim);
-float t  = T * freq * %(tau)s + Phase;
-float y  = amp * m * m * sin(t - m * WaveK);
+// Deux oscillateurs à fréquence FIXE dont on mélange les amplitudes. Faire varier la fréquence d'un seul
+// sinus (lerp(IdleFreq, SwimFreq, Swim)) fait sauter sa phase de T x delta-fréquence à chaque changement de
+// Swim (piloté par AFish toutes les 0,1 s) : saut d'autant plus grand que la partie dure, d'où la saccade.
+// Ondulation de TOUT le corps (comme l'ancien M_Fish) : l'amplitude part de HeadSway à la tête et croît
+// jusqu'à 1 à la queue (BodyMaskPow = 1 : croissance linéaire ; 2 = l'ancien m*m, qui ne bougeait que la queue).
+float body = lerp(HeadSway, 1.0, pow(m, BodyMaskPow));
+float yIdle = IdleAmp * sin(T * IdleFreq * %(tau)s + Phase - m * WaveK);
+float ySwim = SwimAmp * sin(T * SwimFreq * %(tau)s + Phase - m * WaveK);
+float y  = body * lerp(yIdle, ySwim, Swim);
 float ts = T * StruggleFreq * %(tau)s + Phase;
 float n  = sin(ts * 1.7 + 1.3) * 0.5 + sin(ts * 2.9) * 0.3;
 float ys = StruggleAmp * (m * m * sin(ts - m * WaveK) + 0.35 * n * m)
@@ -98,7 +103,12 @@ def mfunction(path):
     if EAL.does_asset_exist(path):
         f = unreal.load_asset(path)
         MEL.delete_all_material_expressions_in_function(f)
-        return f
+        if MEL.get_num_material_expressions_in_function(f) == 0:
+            return f
+        # Certains nœuds résistent à la suppression et s'accumulent d'une génération à l'autre : d'anciens
+        # paramètres du même nom masquent alors les nouvelles valeurs par défaut. On recrée la fonction ; les
+        # matériaux qui l'appellent doivent être reconstruits ensuite (run() et build_fish_master le font).
+        EAL.delete_asset(path)
     folder, name = path.rsplit("/", 1)
     return AT.create_asset(name, folder, unreal.MaterialFunction, unreal.MaterialFunctionFactoryNew())
 
@@ -230,12 +240,14 @@ def build_mf_fish():
     t = g.e(unreal.MaterialExpressionTime, -1100)
     p = {n: g.scalar(n, d, CPD.get(n), "Fish|Anim") for n, d in [
         ("SwimPhase", 0.0), ("SwimAmount", 1.0), ("Struggle", 0.0),
-        ("IdleAmp", 1.2), ("SwimAmp", 6.0), ("StruggleAmp", 13.0), ("HeadTwist", 3.0),
-        ("IdleFreq", 0.6), ("SwimFreq", 1.6), ("StruggleFreq", 5.5), ("WaveK", 3.0),
+        ("IdleAmp", 4.0), ("SwimAmp", 8.0), ("StruggleAmp", 13.0), ("HeadTwist", 3.0),
+        ("HeadSway", 0.2), ("BodyMaskPow", 1.0),
+        ("IdleFreq", 0.6), ("SwimFreq", 1.6), ("StruggleFreq", 5.5), ("WaveK", 4.5),
         ("FinAmp", 1.7), ("FinFreq", 3.0), ("BobAmp", 1.5)]}
     c = g.custom(FISH_HLSL, [("VC", (vc, "")), ("T", (t, "")), ("Phase", (p["SwimPhase"], "")),
                              ("Swim", (p["SwimAmount"], "")), ("Struggle", (p["Struggle"], ""))]
-                 + [(n, (p[n], "")) for n in ("IdleAmp", "SwimAmp", "StruggleAmp", "HeadTwist", "IdleFreq",
+                 + [(n, (p[n], "")) for n in ("IdleAmp", "SwimAmp", "StruggleAmp", "HeadTwist", "HeadSway",
+                                              "BodyMaskPow", "IdleFreq",
                                               "SwimFreq", "StruggleFreq", "WaveK", "FinAmp", "FinFreq", "BobAmp")])
     g.fn_output(g.local_to_world(g.anim_gate(c)))
     finish_function(f)
