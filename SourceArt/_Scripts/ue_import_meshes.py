@@ -22,9 +22,10 @@ SHAPE = unreal.ScriptCollisionShapeType
 JOBS = [
     # Fucus 0,5 m -> 1 m : taille de l'ancien cube de BP_Kelp (MatureScale = 1).
     ("Fucus", "/Game/Meshs/Entities/Fucus", 2.0, [
-        ("SM_Fucus_A", ["MI_Fucus"], SHAPE.BOX),
-        ("SM_Fucus_B", ["MI_Fucus"], SHAPE.BOX),
-        ("SM_Fucus_C", ["MI_Fucus"], SHAPE.BOX),
+        # "STEM_BOX" : boîte autour de la tige seule, lue dans <mesh>.collision.json (voir FUCUS_RACHIS).
+        ("SM_Fucus_A", ["MI_Fucus"], "STEM_BOX"),
+        ("SM_Fucus_B", ["MI_Fucus"], "STEM_BOX"),
+        ("SM_Fucus_C", ["MI_Fucus"], "STEM_BOX"),
         ("SM_Fucus_Young", ["MI_Fucus_Young"], SHAPE.BOX)]),
     # Vésicule 2 cm -> 1 m : taille de l'ancien cube de BP_Food (MatureGrowthScale = 1).
     ("Vesicle", "/Game/Meshs/Entities/Food", 50.0, [
@@ -102,6 +103,21 @@ def import_meshes(only=None):
     unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks(tasks)
 
 
+def set_box_from_json(body_setup, path, scale):
+    """Remplace la collision simple par UNE boîte (fichier écrit par fih2_meshgen.py, en m, repère du mesh)."""
+    import json
+    with open(path, encoding="utf-8") as fh:
+        d = json.load(fh)
+    k = 100.0 * scale                                   # m -> cm, puis échelle d'import de la famille
+    b = unreal.KBoxElem()
+    b.set_editor_property("center", unreal.Vector(*[c * k for c in d["center"]]))
+    for axis, v in zip(("x", "y", "z"), d["size"]):
+        b.set_editor_property(axis, v * k)
+    ag = body_setup.get_editor_property("agg_geom")
+    ag.set_editor_property("box_elems", [b])
+    body_setup.set_editor_property("agg_geom", ag)
+
+
 def setup_meshes(only=None):
     for folder, dest, scale, meshes in JOBS:
         for name, mats, coll in meshes:
@@ -118,6 +134,9 @@ def setup_meshes(only=None):
             bs = sm.get_editor_property("body_setup")
             if coll == "COMPLEX":
                 bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_COMPLEX_AS_SIMPLE)
+            elif coll == "STEM_BOX":
+                bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_DEFAULT)
+                set_box_from_json(bs, ROOT + folder + "/" + name + ".collision.json", scale)
             elif coll is not None:
                 bs.set_editor_property("collision_trace_flag", unreal.CollisionTraceFlag.CTF_USE_DEFAULT)
                 SMS.add_simple_collisions(sm, coll)

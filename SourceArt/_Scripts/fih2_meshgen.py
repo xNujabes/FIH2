@@ -152,6 +152,14 @@ def add_socket(parent, name, loc, size=0.02):
     return e
 
 
+def write_collision_box(path, half_x, half_y, z0, z1):
+    """Boîte de collision simple (en m, repère du mesh) lue par ue_import_meshes.py. L'import FBX d'Unreal 5.8
+    ne reprend pas les UCX_ enfants : la boîte passe donc par ce fichier à côté du FBX."""
+    import json
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump({"center": [0.0, 0.0, (z0 + z1) * 0.5], "size": [2 * half_x, 2 * half_y, z1 - z0]}, fh, indent=1)
+
+
 def export_fbx(ob, path):
     """Exporte un objet (et ses sockets enfants) placé à l'origine."""
     os.makedirs(os.path.dirname(path), exist_ok=True)
@@ -369,19 +377,38 @@ def interp(ts, vals, t):
 # 1. FUCUS (SM_Fucus_A, _B, _C, SM_Fucus_Young)
 # ==========================================================================
 # Longueurs en fraction de la hauteur finale (le mesh est remis à l'échelle).
+# Tige principale immobile (A, B, C) : porte les fruits ; seules les frondes ondulent.
+FUCUS_RACHIS = dict(
+    h=0.55,                       # sommet de la tige (unités "hauteur = 1", avant mise à l'échelle)
+    r_mult=1.4,                   # rayon de la tige / rayon du stipe (elle porte les fruits : bien visible)
+    r_top=0.65,                   # rayon au sommet / rayon en haut du stipe
+    rows=5,                       # anneaux de la tige au-dessus du stipe
+    cap=0.8,                      # pointe du sommet, en rayons de tige
+    frond_at=None,                # position de chaque fronde le long de la tige (0 = stipe, 1 = sommet) ; None = réparties
+    frond_lo=0.40,                # si frond_at = None : position de la fronde la plus basse (les autres jusqu'au sommet)
+    frond_len=0.65,               # longueur des frondes / L0 de la variante (la tige porte déjà la hauteur)
+    tilt_min=25.0,                # inclinaison minimale [°] d'une fronde latérale par rapport à la tige
+    top_tilt=8.0,                 # inclinaison maximale [°] de la fronde du sommet
+    len_low=0.75,                 # longueur relative de la fronde la plus basse (1 au sommet)
+    socket_at=(0.15, 0.32, 0.52), # hauteurs des sockets Fruit_0..2 le long de la tige (entre les départs de frondes)
+    socket_az0=math.pi / 6,       # azimut du premier socket, relatif à la première fronde
+    socket_out=1.0,               # distance des sockets à l'axe, en rayons de tige (1 = surface)
+    stem_box=True,                # écrit <mesh>.collision.json : collision SOLIDE limitée à la tige (frondes traversables)
+    box_margin=1.0,               # demi-largeur de la boîte de collision, en rayons max de la tige
+)
 FUCUS_VARIANTS = {
     "SM_Fucus_A": dict(seed=11, height=0.50, fronds=3, tilts=(-30, 3, 28), depth=3, rows=4,
                        L0=0.30, hw0=0.050, ht0=0.009, lf=0.80, wf=0.86, fork=(20, 32),
                        up=0.22, wobble=0.05, twist=0.25, spur_p=0.55, spur_len=0.36,
-                       stipe_h=0.09, stipe_r=0.014, hold_r=0.045, sockets=True),
+                       stipe_h=0.09, stipe_r=0.014, hold_r=0.045, sockets=True, rachis=FUCUS_RACHIS),
     "SM_Fucus_B": dict(seed=27, height=0.48, fronds=4, tilts=(-26, -8, 10, 27), depth=3, rows=4,
                        L0=0.28, hw0=0.046, ht0=0.009, lf=0.80, wf=0.86, fork=(18, 30),
                        up=0.25, wobble=0.06, twist=0.28, spur_p=0.40, spur_len=0.34,
-                       stipe_h=0.08, stipe_r=0.014, hold_r=0.045, sockets=True),
+                       stipe_h=0.08, stipe_r=0.014, hold_r=0.045, sockets=True, rachis=FUCUS_RACHIS),
     "SM_Fucus_C": dict(seed=5, height=0.55, fronds=2, tilts=(-6, 7), depth=4, rows=3,
                        L0=0.22, hw0=0.022, ht0=0.0065, lf=0.82, wf=0.88, fork=(14, 26),
                        up=0.45, wobble=0.05, twist=0.45, spur_p=0.45, spur_len=0.30,
-                       stipe_h=0.12, stipe_r=0.008, hold_r=0.035, sockets=True),
+                       stipe_h=0.12, stipe_r=0.008, hold_r=0.035, sockets=True, rachis=FUCUS_RACHIS),
     "SM_Fucus_Young": dict(seed=3, height=0.18, fronds=1, tilts=(0,), depth=2, rows=3,
                            L0=0.40, hw0=0.080, ht0=0.015, lf=0.72, wf=0.85, fork=(26, 36),
                            up=0.20, wobble=0.04, twist=0.25, spur_p=0.5, spur_len=0.45,
@@ -461,30 +488,76 @@ def make_fucus(name, P, mat):
     hr, sr, sh = P["hold_r"], P["stipe_r"], P["stipe_h"]
     prof = [(0.0, 0.0), (hr, 0.0), (hr * 0.85, hr * 0.22), (sr * 1.6, hr * 0.42), (sr * 0.95, hr * 0.5)]
     lathe(mb, prof, 7, "fucus_dark", lambda p: (0.0, 0.0))
+    # Tige principale (rachis) : prolonge le stipe, couleur R = 0 sur toute sa hauteur -> aucune
+    # ondulation (WPO de MF_FucusSway nul). Les fruits y sont accrochés et ne bougent donc pas.
+    R = P.get("rachis")
     rings = []
     for i in range(4):
         zc = hr * 0.35 + (sh - hr * 0.35) * i / 3
         rr = sr * (1.0 - 0.15 * i / 3)
-        rings.append([mb.add_v(p, (p.z, 0.0)) for p in ring_pts(Vector((0, 0, zc)), Z, Vector((1, 0, 0)), rr, rr, 6)])
+        stipe_col = (lambda p: (0.0, 0.0)) if R else (lambda p: (p.z, 0.0))
+        rings.append([mb.add_v(p, stipe_col(p)) for p in ring_pts(Vector((0, 0, zc)), Z, Vector((1, 0, 0)), rr, rr, 6)])
     tube_faces(mb, rings, "fucus_dark")
+    if R:
+        r_base = sr * 0.85                                   # rayon du dernier anneau du stipe
+
+        def rach_z(u):                                       # u : 0 = haut du stipe, 1 = sommet de la tige
+            return sh + (R["h"] - sh) * u
+
+        def rach_r(u):
+            return r_base * (1.0 + (R["r_mult"] - 1.0) * min(1.0, u * 4.0)) * (1.0 - (1.0 - R["r_top"]) * u)
+
+        rach = [rings[-1]]
+        for j in range(1, R["rows"] + 1):
+            u = j / R["rows"]
+            rach.append([mb.add_v(p, (0.0, 0.0)) for p in
+                         ring_pts(Vector((0, 0, rach_z(u))), Z, Vector((1, 0, 0)), rach_r(u), rach_r(u), 6)])
+        rach.append([mb.add_v(Vector((0, 0, R["h"] + rach_r(1.0) * R["cap"])), (0.0, 0.0))])
+        tube_faces(mb, rach, "fucus_dark")
     # Frondes principales, chacune dans son plan (azimut différent).
     az0 = rng.uniform(0, math.pi)
+    nfr = len(P["tilts"])
     for i, tilt in enumerate(P["tilts"]):
         az = az0 + i * math.pi / max(1, P["fronds"]) + rng.uniform(-0.25, 0.25)
         n = Vector((math.cos(az), math.sin(az), 0.0))
         h = Z.cross(n).normalized()
-        T = math.radians(tilt + rng.uniform(-4, 4))
-        d = Z * math.cos(T) + h * math.sin(T)
-        start = Vector((0, 0, sh * 0.85)) + h * (sr * 0.4 * math.sin(T))
-        _fucus_branch(F, start, d, n, P["L0"], P["hw0"], P["ht0"], P["depth"], sh * 0.85,
-                      rng.random(), P["rows"])
+        if R:
+            # Frondes réparties le long de la tige ; la dernière part du sommet, presque droite.
+            u = R["frond_at"][i] if R.get("frond_at") else (
+                R["frond_lo"] + (1.0 - R["frond_lo"]) * i / max(1, nfr - 1) if nfr > 1 else 1.0)
+            side = 1.0 if tilt >= 0 else -1.0
+            mag = min(abs(tilt), R["top_tilt"]) if u >= 1.0 else max(abs(tilt), R["tilt_min"])
+            T = math.radians(side * mag + rng.uniform(-4, 4))
+            d = Z * math.cos(T) + h * math.sin(T)
+            start = Vector((0, 0, rach_z(u))) + h * (rach_r(u) * 0.5 * math.sin(T))
+            L = P["L0"] * R["frond_len"] * (R["len_low"] + (1.0 - R["len_low"]) * u)
+            # Distance de départ 0 : le masque R repart de 0 à la jonction avec la tige.
+            _fucus_branch(F, start, d, n, L, P["hw0"], P["ht0"], P["depth"], 0.0,
+                          rng.random(), P["rows"])
+        else:
+            T = math.radians(tilt + rng.uniform(-4, 4))
+            d = Z * math.cos(T) + h * math.sin(T)
+            start = Vector((0, 0, sh * 0.85)) + h * (sr * 0.4 * math.sin(T))
+            _fucus_branch(F, start, d, n, P["L0"], P["hw0"], P["ht0"], P["depth"], sh * 0.85,
+                          rng.random(), P["rows"])
     # Mise à l'échelle : hauteur finale, masques normalisés.
     s = P["height"] / max(v.z for v in mb.v)
     mb.v = [v * s for v in mb.v]
     dmax = max(c[0] for c in mb.vc)
     mb.vc = [(min(1.0, c[0] / dmax), c[1], 0.0, 1.0) for c in mb.vc]
     ob = mb.build(name, [mat])
-    if P["sockets"]:
+    if P["sockets"] and R:
+        # Sockets sur la tige immobile, à des hauteurs étagées, tournés autour de la tige et posés à sa surface.
+        for k, u in enumerate(R["socket_at"][:FUCUS_SOCKETS]):
+            a = az0 + R["socket_az0"] + k * 2.0 * math.pi / FUCUS_SOCKETS
+            rad = rach_r(u) * R["socket_out"]
+            add_socket(ob, "Fruit_%d" % k, Vector((math.cos(a) * rad, math.sin(a) * rad, rach_z(u))) * s)
+    if R and R.get("stem_box"):
+        # Du crampon au sommet de la tige : les poissons butent sur la tige, pas sur les frondes.
+        hw = max(sr, max(rach_r(j / 20.0) for j in range(21))) * R["box_margin"] * s
+        write_collision_box(os.path.join(ROOT, "Fucus", name + ".collision.json"), hw, hw, 0.0,
+                            (R["h"] + rach_r(1.0) * R["cap"]) * s)
+    elif P["sockets"]:
         tips = sorted((t * s for t in F["tips"]), key=lambda t: -t.z)
         chosen = []
         for t in tips:
