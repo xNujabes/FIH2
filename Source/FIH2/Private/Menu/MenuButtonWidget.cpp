@@ -8,6 +8,7 @@
 #include "Menu/MenuTheme.h"
 #include "Menu/MenuTweenSubsystem.h"
 #include "MenuWidgetHelpers.h"
+#include "System/FIH2AudioSubsystem.h"
 
 namespace
 {
@@ -182,5 +183,6 @@ void UMenuButtonWidget::HandleButtonReleased()
 
 void UMenuButtonWidget::HandleButtonClicked()
 {
+	UFIH2AudioSubsystem::PlayCue(this, EFIH2SoundCue::UIClick);
 	OnClicked.Broadcast();
 }

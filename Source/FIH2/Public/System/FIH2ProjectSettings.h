@@ -10,6 +10,7 @@
 
 class ULevelCatalog;
 class UMenuTheme;
+class UFIH2SoundBank;
 class USoundClass;
 class USoundMix;
 class UWorld;
@@ -67,6 +68,10 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Audio")
 	TSoftObjectPtr<USoundClass> SfxSoundClass;
+
+	/** Banque des sons du jeu (ambiance, interface, évènements). Vide = jeu muet. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audio")
+	TSoftObjectPtr<UFIH2SoundBank> SoundBank;
 
 	// ---------------------------------------------------------------- Valeurs par défaut
 	/** Réglages d'un nouveau profil, et cible du bouton « Réinitialiser ». */
