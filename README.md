@@ -23,7 +23,7 @@ The player acts with the mouse only: grab, drag and throw objects with physics, 
 | Main menu, level select, settings, save | Done |
 | Ecosystem simulation, reproduction, win / loss | Done |
 | Levels 2 and 3 | Listed as "Coming soon" in the level catalogue, no map yet |
-| Audio | Sound classes and sound mix only, no sound asset yet |
+| Audio | Basic placeholder sounds (US-27): looping ambience, object placed, UI click, win, loss, vesicle burst, free mode unlock |
 | Predator fish | Empty class (`APredatorFish`), ignored by the simulation |
 
 ---
@@ -51,7 +51,7 @@ Content/
 ├── Meshs/         SM_Fish_ConvictTang, SM_SeabedTank and their materials
 ├── Material/      M_SelectionOverlay, M_Invisible
 ├── Environnement/ Caustics material
-└── Audio/         SC_Master, SC_Music, SC_SFX, SMX_UserSettings
+└── Audio/         SC_Master, SC_Music, SC_SFX, SMX_UserSettings, DA_SoundBank, Sounds/ (SW_* placeholder sounds)
 
 SourceArt/         Blender and FBX sources (fish, seabed)
 ```
@@ -189,10 +189,15 @@ The **settings screen** has three sections, with "Reset" and "Apply" buttons:
     *   Loads or creates the save slot `FIH2_Profile` (`UFIH2SaveGame`, format version 1). An unreadable file or an unknown version gives a fresh profile. Out-of-range values are clamped.
     *   Stores the completed tutorial and levels, plus the audio and game settings. Video settings stay in `UGameUserSettings`.
     *   Pushes the player's volumes through `SMX_UserSettings` at the start of every world.
+*   **`UFIH2AudioSubsystem` (World) and `UFIH2SoundBank` (`DA_SoundBank`):** basic sounds.
+    *   The bank maps each `EFIH2SoundCue` to a sound, a volume, a pitch and a random pitch range. Changing a sound needs no code.
+    *   Starts the looping ambience at the start of every world, and listens to existing events: `UInventorySubsystem::OnItemPlaced` (object placed), `UEcosystemSubsystem::OnStateChanged` (win, loss), `FGameplayEvents::OnFishAte` (vesicle burst, at the fruit's position).
+    *   Menu buttons, tutorial buttons and the free mode unlock call `UFIH2AudioSubsystem::PlayCue` directly.
+    *   The ambience uses `SC_Music`, every other sound `SC_SFX`, so the player's volume sliders apply.
 *   **`ULevelCatalog` (`DA_LevelCatalog`):** one entry per level card.
     *   Fields: stable Id, name, description, thumbnail, map, `ULevelConfig`, sort order, required level, tutorial flag, "coming soon" flag.
     *   Adding a level needs no code.
-*   **`UFIH2ProjectSettings` (Project Settings > Game > FIH2):** save slot, level catalogue, main menu map, menu theme, sound mix and sound classes, default player settings.
+*   **`UFIH2ProjectSettings` (Project Settings > Game > FIH2):** save slot, level catalogue, main menu map, menu theme, sound mix, sound classes and sound bank, default player settings.
     *   `bSkippedTutorialCountsAsCompleted` decides whether "Skip" still counts as completing the tutorial.
 *   **`AMainMenuGameMode` / `AMainMenuPlayerController`:**
     *   No pawn; the view comes from `AMenuCameraRig`. Input is UI-only.
@@ -444,7 +449,7 @@ Two custom collision profiles and channels are defined in `DefaultEngine.ini`:
 
 ## Known Limitations
 
-*   **Audio:** there is no sound asset yet. The volume settings are saved and applied to the sound classes, but have no audible effect.
+*   **Audio:** the sounds are placeholders (`SourceArt/Audio`, imported by `SourceArt/_Scripts/ue_import_sounds.py`). HUD buttons built in Blueprint (`WBP_EcosystemHUD`) do not play the click yet: they can call `UFIH2AudioSubsystem::PlayCue`.
 *   **Camera sensitivity:** the setting is saved, but `BP_Tank` does not multiply its `PanSpeed` and `ZoomSpeed` by `GetCameraSensitivity()` yet.
 *   **Level loading:** `OpenLevel` loads the map synchronously, so the loading indicator freezes during the load. A truly asynchronous load would need seamless travel with a transition map.
 *   **Content:** levels 2 and 3 are catalogue cards only. `APredatorFish` is empty. The `IsFleeing` blackboard key and `EFoodPreferences` are not used yet.
