@@ -1,10 +1,16 @@
 #include "System/FIH2AudioSubsystem.h"
 
+#include "Blueprint/UserWidget.h"
+#include "Blueprint/WidgetBlueprintLibrary.h"
+#include "Blueprint/WidgetTree.h"
 #include "Components/AudioComponent.h"
+#include "Components/Button.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "Fish/Fish.h"
 #include "Kismet/GameplayStatics.h"
+#include "Menu/MenuButtonWidget.h"
+#include "TimerManager.h"
 #include "Sound/SoundAttenuation.h"
 #include "Sound/SoundBase.h"
 #include "System/FIH2ProjectSettings.h"
@@ -68,6 +74,26 @@ void UFIH2AudioSubsystem::OnWorldBeginPlay(UWorld& InWorld)
 	FishAteHandle = FGameplayEvents::OnFishAte().AddUObject(this, &UFIH2AudioSubsystem::HandleFishAte);
 
 	StartAmbience();
+
+	// Clic des boutons des HUD Blueprint : les widgets sont créés après ce début de monde (BeginPlay du contrôleur),
+	// parfois bien plus tard (fin de partie) : recherche périodique légère, chaque bouton n'est branché qu'une fois.
+	const UFIH2ProjectSettings* Settings = UFIH2ProjectSettings::Get();
+	for (const TSoftClassPtr<UUserWidget>& SoftClass : Settings->ClickSoundWidgetClasses)
+	{
+		if (UClass* WidgetClass = SoftClass.LoadSynchronous())
+		{
+			ClickSoundClasses.Add(WidgetClass);
+		}
+		else if (!SoftClass.IsNull())
+		{
+			UE_LOG(LogFIH2Audio, Warning, TEXT("Widget introuvable pour le clic : %s"), *SoftClass.ToString());
+		}
+	}
+	if (ClickSoundClasses.Num() > 0)
+	{
+		InWorld.GetTimerManager().SetTimer(ClickScanTimer, this, &UFIH2AudioSubsystem::BindClickSoundsOnWidgets,
+			Settings->ClickSoundScanInterval, /*bLoop*/ true, /*FirstDelay*/ 0.1f);
+	}
 }
 
 void UFIH2AudioSubsystem::Deinitialize()
@@ -75,6 +101,11 @@ void UFIH2AudioSubsystem::Deinitialize()
 	// Évènement statique partagé entre les mondes : se désabonner pour ne pas viser un sous-système détruit.
 	FGameplayEvents::OnFishAte().Remove(FishAteHandle);
 	FishAteHandle.Reset();
+	if (UWorld* World = GetWorld())
+	{
+		World->GetTimerManager().ClearTimer(ClickScanTimer);
+	}
+	BoundButtons.Reset();
 	if (AmbienceComponent)
 	{
 		AmbienceComponent->Stop();
@@ -175,4 +206,65 @@ void UFIH2AudioSubsystem::HandleFishAte(AFish* Fish, AActor* Food)
 	{
 		PlayCueAt(EFIH2SoundCue::VesicleBurst, Food->GetActorLocation());
 	}
+}
+
+void UFIH2AudioSubsystem::BindClickSoundsOnWidgets()
+{
+	UWorld* World = GetWorld();
+	if (!World)
+	{
+		return;
+	}
+	// Ménage des boutons détruits (changement d'écran) pour que le set ne grossisse pas.
+	for (auto It = BoundButtons.CreateIterator(); It; ++It)
+	{
+		if (!It->IsValid())
+		{
+			It.RemoveCurrent();
+		}
+	}
+	for (const TSubclassOf<UUserWidget>& WidgetClass : ClickSoundClasses)
+	{
+		TArray<UUserWidget*> Found;
+		UWidgetBlueprintLibrary::GetAllWidgetsOfClass(World, Found, WidgetClass, /*TopLevelOnly*/ false);
+		for (UUserWidget* Widget : Found)
+		{
+			BindClickSoundsRecursive(Widget, 0);
+		}
+	}
+}
+
+void UFIH2AudioSubsystem::BindClickSoundsRecursive(UUserWidget* Widget, int32 Depth)
+{
+	// PROFONDEUR_MAX_WIDGETS : garde-fou contre une imbrication anormale.
+	constexpr int32 MaxDepth = 8;
+	if (!Widget || !Widget->WidgetTree || Depth > MaxDepth || Widget->GetWorld() != GetWorld())
+	{
+		return;
+	}
+	// Les boutons du menu (C++) jouent déjà le clic eux-mêmes.
+	if (Widget->IsA<UMenuButtonWidget>())
+	{
+		return;
+	}
+	Widget->WidgetTree->ForEachWidget([this, Depth](UWidget* Child)
+	{
+		if (UButton* Button = Cast<UButton>(Child))
+		{
+			if (!BoundButtons.Contains(Button))
+			{
+				Button->OnClicked.AddUniqueDynamic(this, &UFIH2AudioSubsystem::HandleBlueprintButtonClicked);
+				BoundButtons.Add(Button);
+			}
+		}
+		else if (UUserWidget* Nested = Cast<UUserWidget>(Child))
+		{
+			BindClickSoundsRecursive(Nested, Depth + 1);
+		}
+	});
+}
+
+void UFIH2AudioSubsystem::HandleBlueprintButtonClicked()
+{
+	PlayCue2D(EFIH2SoundCue::UIClick);
 }

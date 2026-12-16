@@ -1,6 +1,7 @@
 // Sons de base (US-27) : joue les évènements de UFIH2SoundBank.
 // Écoute les évènements existants (pose d'objet, fin de partie, poisson qui mange) pour ne rien ajouter
 // dans les classes de simulation. Les menus appellent PlayCue directement (clic, déblocage du mode libre).
+// Les boutons des widgets Blueprint listés dans Project Settings > FIH2 > Audio (HUD) reçoivent le clic ici.
 
 #pragma once
 
@@ -13,6 +14,8 @@
 class AActor;
 class AFish;
 class UAudioComponent;
+class UButton;
+class UUserWidget;
 
 UCLASS()
 class FIH2_API UFIH2AudioSubsystem : public UWorldSubsystem
@@ -48,6 +51,23 @@ private:
 	void HandleEcosystemStateChanged(EEcosystemState NewState);
 
 	void HandleFishAte(AFish* Fish, AActor* Food);
+
+	/** Cherche les widgets de ClickSoundWidgetClasses affichés et branche le clic sur leurs boutons (une seule fois par bouton). */
+	void BindClickSoundsOnWidgets();
+	/** Branche le clic sur les boutons d'un widget, y compris ceux des widgets imbriqués (ex. WBP_SpawnButton). */
+	void BindClickSoundsRecursive(UUserWidget* Widget, int32 Depth);
+
+	UFUNCTION()
+	void HandleBlueprintButtonClicked();
+
+	/** Classes chargées depuis ClickSoundWidgetClasses. */
+	UPROPERTY(Transient)
+	TArray<TSubclassOf<UUserWidget>> ClickSoundClasses;
+
+	/** Boutons déjà branchés : évite de reparcourir leur widget à chaque recherche. */
+	TSet<TWeakObjectPtr<UButton>> BoundButtons;
+
+	FTimerHandle ClickScanTimer;
 
 	/** Banque chargée au début de la carte (nullptr si Project Settings > FIH2 > Audio > SoundBank est vide). */
 	UPROPERTY(Transient)
