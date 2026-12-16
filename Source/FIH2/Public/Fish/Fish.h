@@ -149,6 +149,59 @@ protected:
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fish|Anim")
 	TArray<float> FamineTintByHunger = {1.f, 0.5f, 0.f, 0.f};
 
+	/**
+	 * FAMINE_NAGE_FACTEUR par niveau de faim (index = Hunger 0..3) [0,2–1] : multiplie l'amplitude de nage du matériau.
+	 * Un poisson affamé bat mollement de la queue (US-06). Visuel seulement : la vitesse réelle ne change pas.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fish|Anim")
+	TArray<float> FamineSwimFactorByHunger = {0.45f, 0.75f, 1.f, 1.f};
+
+	/**
+	 * Overlay du poisson affamé (US-06) : rouge clignotant, visible à travers les autres objets (M_HungerXRay, construit
+	 * par SourceArt/_Scripts/ue_build_materials.py). Vide ou introuvable = pas d'overlay.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fish|Anim")
+	TSoftObjectPtr<UMaterialInterface> HungerOverlayMaterial = TSoftObjectPtr<UMaterialInterface>(
+		FSoftObjectPath(TEXT("/Game/Material/M_HungerXRay.M_HungerXRay")));
+
+	/** FAMINE_XRAY_SEUIL (0–3) : l'overlay clignote tant que Hunger est inférieur ou égal à ce seuil. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fish|Anim", meta = (ClampMin = "0", ClampMax = "3"))
+	int32 HungerOverlayMaxHunger = 1;
+
+	/**
+	 * Paramètres de nage (MF_FishSwim) recopiés du matériau du poisson vers ses overlays (sélection, faim).
+	 * Sans cela, l'overlay ondule avec les valeurs par défaut alors que l'alevin (MI_..._Fry) a les siennes : la
+	 * surbrillance se décolle du corps. Garder aligné sur build_mf_fish() dans ue_build_materials.py.
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fish|Anim")
+	TArray<FName> OverlaySyncedSwimParams = {
+		TEXT("IdleAmp"), TEXT("SwimAmp"), TEXT("StruggleAmp"), TEXT("HeadTwist"), TEXT("HeadSway"), TEXT("BodyMaskPow"),
+		TEXT("IdleFreq"), TEXT("SwimFreq"), TEXT("StruggleFreq"), TEXT("WaveK"), TEXT("FinAmp"), TEXT("FinFreq"), TEXT("BobAmp")};
+
+	/** ECLOSION_POP_ECHELLE_DEPART [0,05–1] : à l'éclosion, l'alevin apparaît à cette fraction de sa taille puis grandit d'un coup. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fish|Anim", meta = (ClampMin = "0.05", ClampMax = "1"))
+	float HatchPopStartFactor = 0.2f;
+
+	/** ECLOSION_POP_DUREE [s] [0,1–2] : durée de cette apparition. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fish|Anim", meta = (ClampMin = "0.1", ClampMax = "2"))
+	float HatchPopDuration = 0.6f;
+
+	/** MATURATION_POP_ECHELLE_DEPART [0,5–1] : au passage alevin → adulte, le poisson se contracte à cette fraction puis reprend sa taille. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fish|Anim", meta = (ClampMin = "0.5", ClampMax = "1"))
+	float MaturePopStartFactor = 0.85f;
+
+	/** MATURATION_POP_DUREE [s] [0,1–2] : durée de ce passage. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fish|Anim", meta = (ClampMin = "0.1", ClampMax = "2"))
+	float MaturePopDuration = 0.45f;
+
+	/** POP_DEPASSEMENT [0–4] : dépassement de la taille finale en fin de pop (0 = aucun, 1,7 = rebond net). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fish|Anim", meta = (ClampMin = "0", ClampMax = "4"))
+	float PopOvershoot = 1.7f;
+
+	/** POP_PAS [s] [0,01–0,05] : pas de mise à jour du pop (plus fin que ANIM_PAS pour rester fluide). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Fish|Anim", meta = (ClampMin = "0.01", ClampMax = "0.05"))
+	float PopStepInterval = 0.02f;
+
 	/** Croissance de l'alevin : 0 à la naissance, 1 = adulte (piloté par UEcosystemSubsystem, comme le kelp). */
 	UPROPERTY(BlueprintReadOnly, VisibleInstanceOnly, Category = "Fish|Growth")
 	float GrowthProgress = 1.f;
@@ -186,7 +239,6 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "Fish|Status")
 	bool CanStarveToDeath() const;
-
 	/** Rassasié : ne mange plus tant que sa faim n'est pas redescendue sous SatietyHunger. */
 	UFUNCTION(BlueprintPure, Category = "Fish|Status")
 	bool IsSated() const { return Hunger >= SatietyHunger; }
@@ -215,12 +267,49 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Fish|Growth")
 	void SetGrowthProgress(float InProgress);
 
+	/**
+	 * Échelle de croissance posée par l'écosystème (alevin → adulte). L'échelle affichée est cette base multipliée
+	 * par le pop en cours : passer par ici plutôt que SetActorScale3D pour ne pas écraser l'animation.
+	 */
+	void SetBaseScale(const FVector& InScale);
+
+	/** Apparition à l'éclosion : l'alevin part de HatchPopStartFactor et grandit avec un léger rebond. */
+	UFUNCTION(BlueprintCallable, Category = "Fish|Anim")
+	void PlayHatchPop() { PlayScalePop(HatchPopStartFactor, HatchPopDuration); }
+
+	/** Passage à l'adulte : contraction puis retour à la taille avec rebond (masque le changement de mesh). */
+	UFUNCTION(BlueprintCallable, Category = "Fish|Anim")
+	void PlayMaturePop() { PlayScalePop(MaturePopStartFactor, MaturePopDuration); }
+
+	/**
+	 * Variante d'un overlay (surbrillance, faim) qui ondule exactement comme ce poisson : instance dynamique de Base
+	 * avec les paramètres de nage du matériau actuel du mesh (alevin ou adulte). Mise en cache ; Base si rien à recopier.
+	 */
+	UMaterialInterface* GetMatchingOverlay(UMaterialInterface* Base);
+
 private:
 	/** Mesh adulte (celui du Blueprint), mémorisé au BeginPlay pour basculer alevin ↔ adulte. */
 	UPROPERTY(Transient)
 	TObjectPtr<UStaticMesh> AdultMesh;
 
 	FTimerHandle AnimTimer;
+	FTimerHandle PopTimer;
+	/** HungerOverlayMaterial chargé au BeginPlay. */
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterialInterface> LoadedHungerOverlay;
+
+	/** Overlays recopiés pour le mesh actuel (clé : overlay d'origine). Vidé au passage alevin → adulte. */
+	UPROPERTY(Transient)
+	TMap<TObjectPtr<UMaterialInterface>, TObjectPtr<UMaterialInterface>> MatchingOverlays;
+
+	/** Overlay d'origine d'un overlay posé (lui-même, ou le parent d'une variante de MatchingOverlays). */
+	UMaterialInterface* GetOverlayBase(UMaterialInterface* Overlay) const;
+	/** Échelle de croissance (voir SetBaseScale) ; captée sur l'acteur si elle n'a jamais été posée. */
+	FVector BaseScale = FVector::OneVector;
+	bool bHasBaseScale = false;
+	float PopFromFactor = 1.f;
+	float PopDuration = 0.f;
+	float PopElapsed = 0.f;
 	float SwimAnim = 0.f;
 	float StruggleAnim = 0.f;
 
@@ -230,6 +319,16 @@ private:
 	void UpdateFamineTint();
 	/** Mesh alevin tant que la croissance n'est pas finie, adulte ensuite. */
 	void ApplyGrowthMesh();
+	/**
+	 * Pose ou retire l'overlay de faim. Ne remplace jamais un autre overlay (surbrillance de sélection, tutoriel) :
+	 * appelé à chaque pas d'animation, il reprend la main dès que la sélection rend l'overlay.
+	 */
+	void UpdateHungerOverlay();
+	/** Lance un pop d'échelle de FromFactor × base vers la base, en Duration secondes. */
+	void PlayScalePop(float FromFactor, float Duration);
+	void UpdateScalePop();
+	/** Facteur du pop à l'instant courant (1 hors pop). */
+	float GetPopFactor() const;
 
 public:
 

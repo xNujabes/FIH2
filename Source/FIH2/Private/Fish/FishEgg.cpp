@@ -4,6 +4,7 @@
 #include "Engine/StaticMesh.h"
 #include "Fish/Fish.h"
 #include "System/MaterialAnimParams.h"
+#include "TimerManager.h"
 #include "UObject/ConstructorHelpers.h"
 
 AFishEgg::AFishEgg()
@@ -50,7 +51,42 @@ void AFishEgg::SetHeldVisual(bool bHeld)
 		return;
 	}
 	bHeldVisual = bHeld;
-	FIH2MaterialCPD::Set(EmbryoMesh, FIH2MaterialCPD::AnimAmount, bHeld ? 0.f : 1.f);
+	FIH2MaterialCPD::Set(EmbryoMesh, FIH2MaterialCPD::AnimAmount, GetEmbryoAnimAmount());
+}
+
+float AFishEgg::GetEmbryoAnimAmount() const
+{
+	return bHeldVisual ? 0.f : FMath::Lerp(1.f, HatchEmbryoAgitation, HatchAnimAlpha);
+}
+
+void AFishEgg::StartHatchAnim()
+{
+	if (HatchAnimTimer.IsValid() || HatchWarningTime <= 0.f)
+	{
+		return;
+	}
+	RestScale = GetActorScale3D();
+	HatchAnimAlpha = 0.f;
+	HatchAnimTime = 0.f;
+	GetWorldTimerManager().SetTimer(HatchAnimTimer, this, &AFishEgg::UpdateHatchAnim, HatchAnimStep, true);
+}
+
+void AFishEgg::UpdateHatchAnim()
+{
+	// Cible tirée du temps restant (figée quand l'œuf est tenu, comme l'incubation), suivie à vitesse constante
+	// un peu plus rapide que l'incubation : le mouvement reste fluide malgré les pas de simulation.
+	const float Target = FMath::Clamp(1.f - IncubationRemaining / HatchWarningTime, 0.f, 1.f);
+	HatchAnimAlpha = FMath::FInterpConstantTo(HatchAnimAlpha, Target, HatchAnimStep, 1.5f / HatchWarningTime);
+	if (!bHeldVisual)
+	{
+		HatchAnimTime += HatchAnimStep;
+	}
+
+	// Gonflement en douceur (ease-in : il s'accélère vers l'éclosion) et pulsation qui s'amplifie.
+	const float Swell = HatchSwellAmount * HatchAnimAlpha * HatchAnimAlpha;
+	const float Tremble = HatchTrembleAmount * HatchAnimAlpha * FMath::Sin(2.f * PI * HatchTrembleFrequency * HatchAnimTime);
+	SetActorScale3D(RestScale * (1.f + Swell + Tremble));
+	FIH2MaterialCPD::Set(EmbryoMesh, FIH2MaterialCPD::AnimAmount, GetEmbryoAnimAmount());
 }
 
 void AFishEgg::InitEgg(TSubclassOf<AFish> InFishClass, const FVector& InAdultScale, float InIncubationDuration, bool bInDiesInRedPollution)
@@ -82,6 +118,10 @@ void AFishEgg::AdvanceIncubation(float DeltaSeconds)
 {
 	const int32 ShownBefore = FMath::CeilToInt(FMath::Max(0.f, IncubationRemaining));
 	IncubationRemaining -= DeltaSeconds;
+	if (IncubationRemaining <= HatchWarningTime)
+	{
+		StartHatchAnim(); // l'œuf est détruit à l'éclosion : le minuteur meurt avec lui
+	}
 	if (FMath::CeilToInt(FMath::Max(0.f, IncubationRemaining)) != ShownBefore)
 	{
 		FInteractableEvents::NotifyInfoChanged(this);

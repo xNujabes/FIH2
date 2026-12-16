@@ -447,8 +447,9 @@ void UEcosystemSubsystem::Step(float Dt)
 			{
 				Record.bAdult = true;
 				Record.ReproTimer = NextReproCooldown(F->Reproduction);
-				F->SetActorScale3D(Record.AdultScale);
+				F->SetBaseScale(Record.AdultScale);
 				F->SetGrowthProgress(1.f);
+				F->PlayMaturePop(); // masque le passage du mesh alevin au mesh adulte
 			}
 			continue;
 		}
@@ -584,7 +585,7 @@ void UEcosystemSubsystem::UpdateFryScales()
 		if (!F) { continue; }
 		const FFishReproductionSettings& R = F->Reproduction;
 		const float Alpha = FMath::Clamp(static_cast<float>((Now - Pair.Value.BornTime) / R.MaturationTime), 0.f, 1.f);
-		F->SetActorScale3D(Pair.Value.AdultScale * FMath::Lerp(R.FryStartScale, 1.f, Alpha));
+		F->SetBaseScale(Pair.Value.AdultScale * FMath::Lerp(R.FryStartScale, 1.f, Alpha));
 		F->SetGrowthProgress(FMath::Min(Alpha, 0.999f)); // 1 (adulte) est posé par la maturation, pas ici
 	}
 }
@@ -694,8 +695,9 @@ AFish* UEcosystemSubsystem::SpawnFry(TSubclassOf<AFish> FishClass, const FVector
 		return nullptr;
 	}
 
-	Newborn->SetActorScale3D(AdultScale * Newborn->Reproduction.FryStartScale);
+	Newborn->SetBaseScale(AdultScale * Newborn->Reproduction.FryStartScale);
 	Newborn->SetGrowthProgress(0.f);
+	Newborn->PlayHatchPop(); // l'alevin sort de l'œuf en grandissant d'un coup
 	Newborn->SetHunger(Newborn->Reproduction.FryStartHunger);
 	if (!Newborn->GetController())
 	{
