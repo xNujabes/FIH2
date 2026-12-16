@@ -142,13 +142,17 @@ def tri_count(ob):
     return sum(len(p.vertices) - 2 for p in ob.data.polygons)
 
 
-def add_socket(parent, name, loc, size=0.02):
+def add_socket(parent, name, loc, size=0.02, up=None):
+    """Socket Unreal (SOCKET_<nom>). up : direction de l'axe +Z du socket (orientation de l'objet attaché)."""
     e = bpy.data.objects.new("SOCKET_" + name, None)
     e.empty_display_type = "ARROWS"
     e.empty_display_size = size
     bpy.context.scene.collection.objects.link(e)
     e.parent = parent
     e.location = loc
+    if up is not None:
+        # L'export FBX (axis_up = Y) fait de l'axe Y local de l'empty l'axe +Z du socket dans Unreal.
+        e.rotation_euler = Vector(up).normalized().to_track_quat("Y", "Z").to_euler()
     return e
 
 
@@ -379,20 +383,28 @@ def interp(ts, vals, t):
 # Longueurs en fraction de la hauteur finale (le mesh est remis à l'échelle).
 # Tige principale immobile (A, B, C) : porte les fruits ; seules les frondes ondulent.
 FUCUS_RACHIS = dict(
-    h=0.55,                       # sommet de la tige (unités "hauteur = 1", avant mise à l'échelle)
+    h=1.00,                       # sommet provisoire de la tige (unités "hauteur = 1") ; recalé ensuite par stem_over
     r_mult=1.4,                   # rayon de la tige / rayon du stipe (elle porte les fruits : bien visible)
     r_top=0.65,                   # rayon au sommet / rayon en haut du stipe
     rows=5,                       # anneaux de la tige au-dessus du stipe
     cap=0.8,                      # pointe du sommet, en rayons de tige
-    frond_at=None,                # position de chaque fronde le long de la tige (0 = stipe, 1 = sommet) ; None = réparties
-    frond_lo=0.40,                # si frond_at = None : position de la fronde la plus basse (les autres jusqu'au sommet)
-    frond_len=0.65,               # longueur des frondes / L0 de la variante (la tige porte déjà la hauteur)
-    tilt_min=25.0,                # inclinaison minimale [°] d'une fronde latérale par rapport à la tige
-    top_tilt=8.0,                 # inclinaison maximale [°] de la fronde du sommet
-    len_low=0.75,                 # longueur relative de la fronde la plus basse (1 au sommet)
-    socket_at=(0.15, 0.32, 0.52), # hauteurs des sockets Fruit_0..2 le long de la tige (entre les départs de frondes)
-    socket_az0=math.pi / 6,       # azimut du premier socket, relatif à la première fronde
-    socket_out=1.0,               # distance des sockets à l'axe, en rayons de tige (1 = surface)
+    # Frondes animées : elles partent toutes du BAS (stipe) et s'évasent autour de la tige fixe, sans la dépasser.
+    frond_at=None,                # position de chaque fronde (-1 = pied du stipe, 0 = haut du stipe, 1 = sommet) ; None = réparties
+    frond_lo=-0.8,                # si frond_at = None : position de la fronde la plus basse
+    frond_hi=-0.1,                # si frond_at = None : position de la fronde la plus haute (< 0 : encore dans le stipe)
+    frond_len=0.85,               # longueur des frondes / L0 de la variante
+    stem_over=1.10,               # sommet de la tige fixe / point le plus haut des frondes (> 1 : la tige dépasse un peu)
+    tilt_min=30.0,                # inclinaison minimale [°] d'une fronde par rapport à la tige (évasement)
+    len_low=0.85,                 # longueur relative de la fronde la plus basse (1 pour la plus haute)
+    socket_at=(0.80, 0.89, 0.97), # hauteurs des PIEDS des fruits Fruit_0..2 le long de la tige (en haut de la partie fixe)
+    socket_tilt=35.0,             # inclinaison [°] du fruit au-dessus de l'horizontale (axe +Z du socket = vers l'extérieur)
+    # Le socket est le CENTRE du fruit (BP_Food : Mesh à z = -50, pied du fruit à 50 cm sous l'origine, échelle
+    # absolue MatureGrowthScale = 1) ; le kelp mûr est à l'échelle MatureScale (10, 10, 6) de BP_Kelp. Ces valeurs
+    # servent à poser le pied du fruit mûr sur la surface de la tige. À changer avec BP_Food / BP_Kelp.
+    fruit_foot_cm=50.0,           # distance centre -> pied du fruit mûr [cm, monde]
+    kelp_scale_xy=10.0,           # BP_Kelp MatureScale X et Y
+    kelp_scale_z=6.0,             # BP_Kelp MatureScale Z
+    ue_units_per_m=200.0,         # 1 m Blender = 100 cm x IMPORT_SCALE 2 (ue_import_meshes.py)
     stem_box=True,                # écrit <mesh>.collision.json : collision SOLIDE limitée à la tige (frondes traversables)
     box_margin=1.0,               # demi-largeur de la boîte de collision, en rayons max de la tige
 )
@@ -501,12 +513,14 @@ def make_fucus(name, P, mat):
     if R:
         r_base = sr * 0.85                                   # rayon du dernier anneau du stipe
 
-        def rach_z(u):                                       # u : 0 = haut du stipe, 1 = sommet de la tige
-            return sh + (R["h"] - sh) * u
+        def rach_z(u):                                       # u : 0 = haut du stipe, 1 = sommet ; u < 0 : dans le stipe (-1 = pied)
+            return sh * (1.0 + u) if u < 0.0 else sh + (H[0] - sh) * u
 
         def rach_r(u):
             return r_base * (1.0 + (R["r_mult"] - 1.0) * min(1.0, u * 4.0)) * (1.0 - (1.0 - R["r_top"]) * u)
 
+        H = [R["h"]]                                         # sommet courant de la tige (recalé après les frondes)
+        nv_stem = len(mb.v)                                  # premiers sommets de la tige au-dessus du stipe
         rach = [rings[-1]]
         for j in range(1, R["rows"] + 1):
             u = j / R["rows"]
@@ -517,20 +531,23 @@ def make_fucus(name, P, mat):
     # Frondes principales, chacune dans son plan (azimut différent).
     az0 = rng.uniform(0, math.pi)
     nfr = len(P["tilts"])
+    frond_dirs = []                                          # azimuts où partent les frondes (pour y loger les fruits entre elles)
+    nv_fronds = len(mb.v)                                    # premiers sommets des frondes (tout ce qui précède = crampon, stipe, tige)
     for i, tilt in enumerate(P["tilts"]):
         az = az0 + i * math.pi / max(1, P["fronds"]) + rng.uniform(-0.25, 0.25)
         n = Vector((math.cos(az), math.sin(az), 0.0))
         h = Z.cross(n).normalized()
         if R:
-            # Frondes réparties le long de la tige ; la dernière part du sommet, presque droite.
-            u = R["frond_at"][i] if R.get("frond_at") else (
-                R["frond_lo"] + (1.0 - R["frond_lo"]) * i / max(1, nfr - 1) if nfr > 1 else 1.0)
+            # Frondes : toutes au bas de la tige (dans le stipe), évasées de part et d'autre de la tige fixe.
+            t = i / max(1, nfr - 1)                          # 0 = fronde la plus basse, 1 = la plus haute
+            u = R["frond_at"][i] if R.get("frond_at") else R["frond_lo"] + (R["frond_hi"] - R["frond_lo"]) * t
             side = 1.0 if tilt >= 0 else -1.0
-            mag = min(abs(tilt), R["top_tilt"]) if u >= 1.0 else max(abs(tilt), R["tilt_min"])
-            T = math.radians(side * mag + rng.uniform(-4, 4))
+            T = math.radians(side * max(abs(tilt), R["tilt_min"]) + rng.uniform(-4, 4))
             d = Z * math.cos(T) + h * math.sin(T)
             start = Vector((0, 0, rach_z(u))) + h * (rach_r(u) * 0.5 * math.sin(T))
-            L = P["L0"] * R["frond_len"] * (R["len_low"] + (1.0 - R["len_low"]) * u)
+            hd = h * (1.0 if T >= 0 else -1.0)
+            frond_dirs.append(math.atan2(hd.y, hd.x))
+            L = P["L0"] * R["frond_len"] * (R["len_low"] + (1.0 - R["len_low"]) * t)
             # Distance de départ 0 : le masque R repart de 0 à la jonction avec la tige.
             _fucus_branch(F, start, d, n, L, P["hw0"], P["ht0"], P["depth"], 0.0,
                           rng.random(), P["rows"])
@@ -540,6 +557,13 @@ def make_fucus(name, P, mat):
             start = Vector((0, 0, sh * 0.85)) + h * (sr * 0.4 * math.sin(T))
             _fucus_branch(F, start, d, n, P["L0"], P["hw0"], P["ht0"], P["depth"], sh * 0.85,
                           rng.random(), P["rows"])
+    if R:
+        # Hauteur de la tige fixe calée sur les frondes : son sommet dépasse juste leur point le plus haut.
+        top = R["h"] + rach_r(1.0) * R["cap"]
+        zf = max((v.z for v in mb.v[nv_fronds:]), default=top)
+        f = (zf * R["stem_over"] - sh) / (top - sh)
+        mb.v[nv_stem:nv_fronds] = [Vector((v.x, v.y, sh + (v.z - sh) * f)) for v in mb.v[nv_stem:nv_fronds]]
+        H[0] = sh + (R["h"] - sh) * f
     # Mise à l'échelle : hauteur finale, masques normalisés.
     s = P["height"] / max(v.z for v in mb.v)
     mb.v = [v * s for v in mb.v]
@@ -547,17 +571,31 @@ def make_fucus(name, P, mat):
     mb.vc = [(min(1.0, c[0] / dmax), c[1], 0.0, 1.0) for c in mb.vc]
     ob = mb.build(name, [mat])
     if P["sockets"] and R:
-        # Sockets sur la tige immobile, à des hauteurs étagées, tournés autour de la tige et posés à sa surface.
+        # Fruits dans le tiers haut de la tige immobile, dans les azimuts les plus éloignés des frondes et des autres
+        # fruits. Le pied du fruit mûr touche la surface de la tige ; le fruit pointe vers l'extérieur, incliné vers le haut.
+        def ang_gap(a, b):
+            return abs((a - b + math.pi) % (2.0 * math.pi) - math.pi)
+
+        # Fruits répartis régulièrement autour de la tige ; la rotation d'ensemble les éloigne au mieux des frondes.
+        n_fr = min(FUCUS_SOCKETS, len(R["socket_at"]))
+        step = 2.0 * math.pi / max(1, n_fr)
+        off = max((2.0 * math.pi * j / 72.0 for j in range(72)),
+                  key=lambda o: min([ang_gap(o + k * step, x) for k in range(n_fr) for x in frond_dirs] or [math.pi]))
+        tilt = math.radians(R["socket_tilt"])
+        foot = R["fruit_foot_cm"] / R["ue_units_per_m"]   # cm (unités Unreal) -> m Blender, à diviser par l'échelle du kelp
         for k, u in enumerate(R["socket_at"][:FUCUS_SOCKETS]):
-            a = az0 + R["socket_az0"] + k * 2.0 * math.pi / FUCUS_SOCKETS
-            rad = rach_r(u) * R["socket_out"]
-            add_socket(ob, "Fruit_%d" % k, Vector((math.cos(a) * rad, math.sin(a) * rad, rach_z(u))) * s)
+            a = off + k * step
+            radial = Vector((math.cos(a), math.sin(a), 0.0))
+            surf = rach_r(u) * s                              # rayon de la tige [m]
+            centre = (radial * (surf + foot / R["kelp_scale_xy"] * math.cos(tilt))
+                      + Vector((0, 0, rach_z(u) * s + foot / R["kelp_scale_z"] * math.sin(tilt))))
+            add_socket(ob, "Fruit_%d" % k, centre, up=radial * math.cos(tilt) + Z * math.sin(tilt))
     if R and R.get("stem_box"):
         # Du crampon au sommet de la tige : les poissons butent sur la tige, pas sur les frondes.
         hw = max(sr, max(rach_r(j / 20.0) for j in range(21))) * R["box_margin"] * s
         write_collision_box(os.path.join(ROOT, "Fucus", name + ".collision.json"), hw, hw, 0.0,
-                            (R["h"] + rach_r(1.0) * R["cap"]) * s)
-    elif P["sockets"]:
+                            (H[0] + rach_r(1.0) * R["cap"] * f) * s)
+    if P["sockets"] and not R:
         tips = sorted((t * s for t in F["tips"]), key=lambda t: -t.z)
         chosen = []
         for t in tips:
