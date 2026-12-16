@@ -44,10 +44,15 @@ UHierarchicalInstancedStaticMeshComponent* ADecorScatter::GetOrCreateComponent(U
 
 void ADecorScatter::Rebuild()
 {
-	for (UHierarchicalInstancedStaticMeshComponent* Comp : MeshComponents)
+	// Détruit TOUS les HISM de l'acteur, pas seulement ceux de MeshComponents (transitoire) : ceux relus depuis la
+	// carte sauvegardée n'y figurent pas et s'empilaient en doublons à chaque reconstruction.
+	TArray<UHierarchicalInstancedStaticMeshComponent*> Existing;
+	GetComponents<UHierarchicalInstancedStaticMeshComponent>(Existing);
+	for (UHierarchicalInstancedStaticMeshComponent* Comp : Existing)
 	{
 		if (IsValid(Comp))
 		{
+			RemoveInstanceComponent(Comp);
 			Comp->DestroyComponent();
 		}
 	}
