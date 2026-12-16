@@ -112,6 +112,34 @@ public:
 	float SpawnAttachTraceDown = 5000.f;
 
 
+	// ------------------------------------------------------------ Animation d'attache
+	/** KELP_ATTACHE_OSCILLATION_PIC [1–6] : à l'ancrage, l'ondulation du fucus part de ce multiple et revient à 1 (le kelp « se pose »). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Kelp|Anim", meta = (ClampMin = "1", ClampMax = "6"))
+	float AttachSwayPeak = 3.f;
+
+	/** KELP_ATTACHE_OSCILLATION_DUREE [s] [0,2–4] : durée du retour à l'ondulation normale. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Kelp|Anim", meta = (ClampMin = "0.2", ClampMax = "4"))
+	float AttachSwayDuration = 1.6f;
+
+	/** KELP_ATTACHE_DELAI_DEMARRAGE [s] [0–5] : pas d'animation pour les kelps qui s'ancrent avant ce temps de jeu (décor du niveau). */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Kelp|Anim", meta = (ClampMin = "0", ClampMax = "5"))
+	float AttachAnimMinWorldTime = 1.f;
+
+	/** KELP_ATTACHE_PAS [s] [0,01–0,1] : pas de mise à jour de l'animation. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Kelp|Anim", meta = (ClampMin = "0.01", ClampMax = "0.1"))
+	float AttachSwayStep = 0.03f;
+
+	/**
+	 * KELP_PLANTATION_DUREE [s] [0–1,5] : le kelp glisse et se redresse jusqu'à son point d'ancrage au lieu d'y être
+	 * téléporté, puis le joint est créé. 0 = ancrage instantané. Jamais pour le décor (voir AttachAnimMinWorldTime).
+	 */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Kelp|Anim", meta = (ClampMin = "0", ClampMax = "1.5"))
+	float PlantDuration = 0.45f;
+
+	/** KELP_PLANTATION_PAS [s] [0,005–0,05] : pas de mise à jour de la plantation. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Kelp|Anim", meta = (ClampMin = "0.005", ClampMax = "0.05"))
+	float PlantStep = 0.016f;
+
 	UPROPERTY(BlueprintAssignable, Category = "Kelp|Events")
 	FOnKelpMaturedDelegate OnKelpMatured;
 	UPROPERTY(BlueprintAssignable, Category = "Kelp|Events")
@@ -185,6 +213,28 @@ private:
 	FTimerHandle FruitSpawnTimerHandle;
 	FTimerHandle ReattachTimerHandle;
 	void HandleReattachRetry();
+
+	FTimerHandle AttachSwayTimer;
+	float AttachSwayElapsed = 0.f;
+
+	// Plantation : le corps passe en cinématique et rejoint sa pose d'ancrage, puis le joint est créé (FinishAttach).
+	FTimerHandle PlantTimer;
+	bool bIsPlanting = false;
+	float PlantElapsed = 0.f;
+	FVector PlantStartLocation = FVector::ZeroVector;
+	FQuat PlantStartRotation = FQuat::Identity;
+	FRotator PlantTargetRotation = FRotator::ZeroRotator;
+	FVector PlantAnchorPoint = FVector::ZeroVector;
+	TWeakObjectPtr<AActor> PlantSupportActor;
+	TWeakObjectPtr<UPrimitiveComponent> PlantSupportComp;
+	void UpdatePlanting();
+	/** Pose debout, base sur AnchorPoint, puis joint rigide. Faux si le joint n'a pas pu être créé. */
+	bool FinishAttach(AActor* SupportActor, UPrimitiveComponent* SupportComp, const FVector& AnchorPoint, const FRotator& Rotation);
+	/** Position de l'acteur qui place la base sur AnchorPoint avec Rotation et l'échelle actuelle. */
+	FVector GetAnchoredLocation(const FVector& AnchorPoint, const FRotator& Rotation) const;
+	/** Ondulation renforcée qui retombe (CPD AnimEnabled du fucus) : le kelp qui vient de s'ancrer oscille puis se calme. */
+	void PlayAttachSway();
+	void UpdateAttachSway();
 	/** Tracé d'attache avec des distances explicites [cm, avant échelle du mesh pour TryAttach()]. bScaleBySize : multiplier par l'échelle Z du mesh. */
 	bool TryAttachWithTrace(float TraceUp, float TraceDown, bool bScaleBySize);
 	/** Change l'échelle du kelp. Attaché : la base reste sur le point d'ancrage (le joint est recréé), sinon l'échelle se fait autour du pivot. */

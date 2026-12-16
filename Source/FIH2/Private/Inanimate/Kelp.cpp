@@ -12,6 +12,7 @@
 #include "HAL/IConsoleManager.h"
 #include "LandscapeProxy.h"
 #include "System/FIH2Log.h"
+#include "System/MaterialAnimParams.h"
 
 // Tracé de debug du rayon d'accrochage du kelp (désactivé par défaut). En jeu : fih2.Kelp.DrawAttachDebug 1
 static TAutoConsoleVariable<bool> CVarKelpDrawAttachDebug(
@@ -72,6 +73,8 @@ void AKelp::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(GrowthTimerHandle);
 	GetWorldTimerManager().ClearTimer(FruitSpawnTimerHandle);
 	GetWorldTimerManager().ClearTimer(ReattachTimerHandle);
+	GetWorldTimerManager().ClearTimer(AttachSwayTimer);
+	GetWorldTimerManager().ClearTimer(PlantTimer);
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -106,7 +109,7 @@ bool AKelp::TryAttach()
 
 bool AKelp::TryAttachWithTrace(float TraceUp, float TraceDown, bool bScaleBySize)
 {
-	if (bIsAttached) return true;
+	if (bIsAttached || bIsPlanting) return true;
 	const FTransform MeshXf = Mesh->GetComponentTransform();
 	const FVector BaseLocal = GetBaseLocalPoint();
 	const FVector Base = MeshXf.TransformPosition(BaseLocal); // includes scale and rotation
@@ -164,16 +167,76 @@ bool AKelp::TryAttachWithTrace(float TraceUp, float TraceDown, bool bScaleBySize
 		return false;
 	}
 
-	// Snap: upright, base on the impact point
+	// Pose finale : debout, base sur le point d'impact.
 	const FRotator NewRot(0.f, GetActorRotation().Yaw, 0.f);
-	const FTransform Rotated(NewRot, FVector::ZeroVector, GetActorScale3D());
 	// Le pied est planté AnchorDepth sous la surface : le bout de la tige ne se voit plus.
 	const FVector AnchorPoint = Hit.ImpactPoint - FVector::UpVector * AnchorDepth;
-	const FVector NewLoc = AnchorPoint - Rotated.TransformPosition(BaseLocal);
 
+	// Kelp posé par le joueur (pas le décor du chargement) : il rejoint sa pose en douceur au lieu d'y sauter.
+	const UWorld* World = GetWorld();
+	if (PlantDuration > 0.f && World && World->GetTimeSeconds() >= AttachAnimMinWorldTime)
+	{
+		bIsPlanting = true;
+		PlantElapsed = 0.f;
+		PlantStartLocation = GetActorLocation();
+		PlantStartRotation = GetActorQuat();
+		PlantTargetRotation = NewRot;
+		PlantAnchorPoint = AnchorPoint;
+		PlantSupportActor = SupportActor;
+		PlantSupportComp = SupportComp;
+		Mesh->SetPhysicsLinearVelocity(FVector::ZeroVector);
+		Mesh->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
+		Mesh->SetSimulatePhysics(false); // cinématique le temps du trajet : ni gravité ni rebond
+		SetActorTickEnabled(false);
+		GetWorldTimerManager().SetTimer(PlantTimer, this, &AKelp::UpdatePlanting, PlantStep, true);
+		return true; // l'ancrage est acquis : les tentatives suivantes s'arrêtent
+	}
+	return FinishAttach(SupportActor, SupportComp, AnchorPoint, NewRot);
+}
+
+FVector AKelp::GetAnchoredLocation(const FVector& AnchorPoint, const FRotator& Rotation) const
+{
+	const FTransform Rotated(Rotation, FVector::ZeroVector, GetActorScale3D());
+	return AnchorPoint - Rotated.TransformPosition(GetBaseLocalPoint());
+}
+
+void AKelp::UpdatePlanting()
+{
+	PlantElapsed += PlantStep;
+	const float T = FMath::Clamp(PlantElapsed / FMath::Max(PlantDuration, KINDA_SMALL_NUMBER), 0.f, 1.f);
+	if (T < 1.f)
+	{
+		// Ease-out cubique ; la cible est recalculée à chaque pas car le kelp peut grandir pendant le trajet.
+		const float Ease = 1.f - FMath::Pow(1.f - T, 3.f);
+		const FVector Target = GetAnchoredLocation(PlantAnchorPoint, PlantTargetRotation);
+		SetActorLocationAndRotation(FMath::Lerp(PlantStartLocation, Target, Ease),
+			FQuat::Slerp(PlantStartRotation, PlantTargetRotation.Quaternion(), Ease), false, nullptr, ETeleportType::TeleportPhysics);
+		return;
+	}
+
+	GetWorldTimerManager().ClearTimer(PlantTimer);
+	bIsPlanting = false;
+	Mesh->SetSimulatePhysics(true);
+	if (!FinishAttach(PlantSupportActor.Get(), PlantSupportComp.Get(), PlantAnchorPoint, PlantTargetRotation))
+	{
+		// Support perdu pendant le trajet : le kelp retombe et réessaie comme après un relâchement.
+		SetActorTickEnabled(true);
+		if (ReattachRetryDelay > 0.f)
+		{
+			GetWorldTimerManager().SetTimer(ReattachTimerHandle, this, &AKelp::HandleReattachRetry, ReattachRetryDelay, false);
+		}
+	}
+}
+
+bool AKelp::FinishAttach(AActor* SupportActor, UPrimitiveComponent* SupportComp, const FVector& AnchorPoint, const FRotator& Rotation)
+{
+	if (!SupportActor || !SupportComp || !Mesh)
+	{
+		return false;
+	}
 	Mesh->SetPhysicsLinearVelocity(FVector::ZeroVector);
 	Mesh->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
-	SetActorLocationAndRotation(NewLoc, NewRot, false, nullptr, ETeleportType::TeleportPhysics);
+	SetActorLocationAndRotation(GetAnchoredLocation(AnchorPoint, Rotation), Rotation, false, nullptr, ETeleportType::TeleportPhysics);
 
 	// Rigid joint at the base
 	AttachConstraint->SetWorldLocation(AnchorPoint);
@@ -195,7 +258,35 @@ bool AKelp::TryAttachWithTrace(float TraceUp, float TraceDown, bool bScaleBySize
 	StrainTimer = 0.f;
 	UE_LOG(LogKelp, Verbose, TEXT("[Kelp %s] Attached to %s"), *GetNameSafe(this), *GetNameSafe(SupportActor));
 	OnAttachedToSupport.Broadcast(this);
+	PlayAttachSway();
 	return true;
+}
+
+void AKelp::PlayAttachSway()
+{
+	const UWorld* World = GetWorld();
+	// Les kelps du décor s'ancrent au chargement : pas d'animation. Un kelp figé (AnimEnabled à 0) le reste.
+	if (!World || World->GetTimeSeconds() < AttachAnimMinWorldTime || !Mesh
+		|| FIH2MaterialCPD::Get(Mesh, FIH2MaterialCPD::AnimEnabled) < 0.5f)
+	{
+		return;
+	}
+	AttachSwayElapsed = 0.f;
+	FIH2MaterialCPD::Set(Mesh, FIH2MaterialCPD::AnimEnabled, AttachSwayPeak);
+	GetWorldTimerManager().SetTimer(AttachSwayTimer, this, &AKelp::UpdateAttachSway, AttachSwayStep, true);
+}
+
+void AKelp::UpdateAttachSway()
+{
+	AttachSwayElapsed += AttachSwayStep;
+	const float T = FMath::Clamp(AttachSwayElapsed / FMath::Max(AttachSwayDuration, KINDA_SMALL_NUMBER), 0.f, 1.f);
+	// Ease-out cubique : l'oscillation retombe vite puis se pose sur l'ondulation normale (1).
+	const float Ease = 1.f - FMath::Pow(1.f - T, 3.f);
+	FIH2MaterialCPD::Set(Mesh, FIH2MaterialCPD::AnimEnabled, FMath::Lerp(AttachSwayPeak, 1.f, Ease));
+	if (T >= 1.f)
+	{
+		GetWorldTimerManager().ClearTimer(AttachSwayTimer);
+	}
 }
 
 FVector AKelp::GetBaseLocalPoint() const
