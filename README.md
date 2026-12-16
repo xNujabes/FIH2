@@ -193,6 +193,7 @@ The **settings screen** has three sections, with "Reset" and "Apply" buttons:
     *   The bank maps each `EFIH2SoundCue` to a sound, a volume, a pitch and a random pitch range. Changing a sound needs no code.
     *   Starts the looping ambience at the start of every world, and listens to existing events: `UInventorySubsystem::OnItemPlaced` (object placed), `UEcosystemSubsystem::OnStateChanged` (win, loss), `FGameplayEvents::OnFishAte` (vesicle burst, at the fruit's position).
     *   Menu buttons, tutorial buttons and the free mode unlock call `UFIH2AudioSubsystem::PlayCue` directly.
+    *   Buttons of Blueprint widgets listed in Project Settings > FIH2 > Audio > `ClickSoundWidgetClasses` (`WBP_EcosystemHUD`, `WBP_SpawnEntities` and their nested widgets) get the click from the subsystem, with no Blueprint change. It looks for new buttons every `ClickSoundScanInterval` seconds and binds each button once.
     *   The ambience uses `SC_Music`, every other sound `SC_SFX`, so the player's volume sliders apply.
 *   **`ULevelCatalog` (`DA_LevelCatalog`):** one entry per level card.
     *   Fields: stable Id, name, description, thumbnail, map, `ULevelConfig`, sort order, required level, tutorial flag, "coming soon" flag.
@@ -449,7 +450,7 @@ Two custom collision profiles and channels are defined in `DefaultEngine.ini`:
 
 ## Known Limitations
 
-*   **Audio:** the sounds are placeholders (`SourceArt/Audio`, imported by `SourceArt/_Scripts/ue_import_sounds.py`). HUD buttons built in Blueprint (`WBP_EcosystemHUD`) do not play the click yet: they can call `UFIH2AudioSubsystem::PlayCue`.
+*   **Audio:** the sounds are placeholders (`SourceArt/Audio`, imported by `SourceArt/_Scripts/ue_import_sounds.py`). A Blueprint widget missing from `ClickSoundWidgetClasses` has silent buttons; a C++ widget added there would click twice.
 *   **Camera sensitivity:** the setting is saved, but `BP_Tank` does not multiply its `PanSpeed` and `ZoomSpeed` by `GetCameraSensitivity()` yet.
 *   **Level loading:** `OpenLevel` loads the map synchronously, so the loading indicator freezes during the load. A truly asynchronous load would need seamless travel with a transition map.
 *   **Content:** levels 2 and 3 are catalogue cards only. `APredatorFish` is empty. The `IsFleeing` blackboard key and `EFoodPreferences` are not used yet.
