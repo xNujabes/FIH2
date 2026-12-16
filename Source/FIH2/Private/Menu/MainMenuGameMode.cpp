@@ -7,6 +7,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
+#include "Fish/Fish.h"
 #include "Menu/MainMenuRootWidget.h"
 #include "Menu/MenuAmbientConfig.h"
 #include "Menu/MenuCameraRig.h"
@@ -43,6 +44,7 @@ void AMainMenuGameMode::InitGame(const FString& MapName, const FString& Options,
 	Ambient->bReproductionEnabled = false;    // effectif stable, pas d'œufs
 	Ambient->AsphyxiaThreshold = 0.f;         // l'oxygène ne passe jamais sous 0 : aucune asphyxie
 	Ambient->bShowDebugHUD = false;
+	Ambient->bHungerDecayEnabled = false;     // poissons toujours rassasiés : pas de famine ni de clignotement rouge
 
 	Ecosystem->SetLevelConfig(Ambient);
 	Ecosystem->SetDefeatEnabled(false);       // ni jauge, ni extinction
@@ -129,6 +131,10 @@ void AMainMenuGameMode::SpawnPopulation()
 				continue;
 			}
 			Actor->SetActorScale3D(FVector(Random.FRandRange(ScaleMin, ScaleMax)));
+			if (AFish* Fish = Cast<AFish>(Actor))
+			{
+				Fish->SetHunger(3); // MENU_FAIM : rassasié (3/3) ; la faim ne descend pas (bHungerDecayEnabled)
+			}
 			if (APawn* Pawn = Cast<APawn>(Actor))
 			{
 				if (!Pawn->GetController())

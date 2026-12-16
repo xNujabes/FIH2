@@ -239,6 +239,11 @@ public:
 	 */
 	UFUNCTION(BlueprintPure, Category = "Fish|Status")
 	bool CanStarveToDeath() const;
+
+	/** Faim figée par la config du niveau (ULevelConfig::bHungerDecayEnabled faux, ex. menu) : toute baisse est ignorée. */
+	UFUNCTION(BlueprintPure, Category = "Fish|Status")
+	bool IsHungerDecayBlocked() const;
+
 	/** Rassasié : ne mange plus tant que sa faim n'est pas redescendue sous SatietyHunger. */
 	UFUNCTION(BlueprintPure, Category = "Fish|Status")
 	bool IsSated() const { return Hunger >= SatietyHunger; }

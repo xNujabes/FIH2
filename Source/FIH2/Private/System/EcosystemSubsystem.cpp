@@ -205,6 +205,10 @@ void UEcosystemSubsystem::TrackActor(AActor* Actor)
 			Record.bAdult = true;
 			Record.AdultScale = FishActor->GetActorScale3D();
 			Record.ReproTimer = FMath::FRandRange(0.f, FishActor->Reproduction.ReproCooldown);
+			if (Config && Config->StartFishHunger >= 0)
+			{
+				FishActor->SetHunger(Config->StartFishHunger); // FAIM_DEPART_POISSONS (mode libre : rassasiés)
+			}
 		}
 		Fish.Add(Key, Record);
 		FishActor->OnEndPlay.AddUniqueDynamic(this, &UEcosystemSubsystem::HandleActorEndPlay);

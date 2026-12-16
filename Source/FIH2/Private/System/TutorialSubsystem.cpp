@@ -104,6 +104,15 @@ void UTutorialSubsystem::StartTutorial(UTutorialSequence* InSequence)
 		}
 	}
 
+	// Faim de départ des poissons du tutoriel (TUTO_FAIM_DEPART) ; l'étape « jauge de faim » la force ensuite à 0.
+	if (Sequence->StartFishHunger >= 0)
+	{
+		for (TActorIterator<AFish> It(World); It; ++It)
+		{
+			It->SetHunger(Sequence->StartFishHunger);
+		}
+	}
+
 	UE_LOG(LogTutorial, Log, TEXT("Tutoriel démarré (%d étapes)."), Sequence->Steps.Num());
 	EnterStep(0);
 }

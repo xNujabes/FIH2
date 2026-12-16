@@ -6,6 +6,7 @@
 #include "Components/SphereComponent.h"
 #include "Kismet/KismetMathLibrary.h"
 #include "System/EcosystemSubsystem.h"
+#include "System/LevelConfig.h"
 #include "System/MaterialAnimParams.h"
 #include "Engine/StaticMesh.h"
 #include "Materials/MaterialInstanceDynamic.h"
@@ -233,6 +234,10 @@ int AFish::GetHunger() const
 
 void AFish::SetHunger(int32 NewHunger)
 {
+	if (NewHunger < Hunger && IsHungerDecayBlocked())
+	{
+		return;
+	}
 	Hunger = FMath::Clamp(NewHunger, 0, 3);
 	UpdateFamineTint();
 	OnHungerChanged.Broadcast();
@@ -241,6 +246,10 @@ void AFish::SetHunger(int32 NewHunger)
 
 void AFish::AddHunger(int32 AddedHunger)
 {
+	if (AddedHunger < 0 && IsHungerDecayBlocked())
+	{
+		return;
+	}
 	Hunger = FMath::Clamp(Hunger + AddedHunger, 0, 3);
 	UpdateFamineTint();
 	OnHungerChanged.Broadcast();
@@ -264,6 +273,13 @@ bool AFish::CanStarveToDeath() const
 {
 	const UEcosystemSubsystem* Eco = UEcosystemSubsystem::Get(this);
 	return !Eco || Eco->IsStarvationEnabled();
+}
+
+bool AFish::IsHungerDecayBlocked() const
+{
+	const UEcosystemSubsystem* Eco = UEcosystemSubsystem::Get(this);
+	const ULevelConfig* Config = Eco ? Eco->GetLevelConfig() : nullptr;
+	return Config && !Config->bHungerDecayEnabled;
 }
 
 bool AFish::IsStimulated() const
