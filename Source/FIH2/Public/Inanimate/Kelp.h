@@ -71,6 +71,14 @@ public:
 	 *  Le kelp s'ancre au sol par le pied, même si le pivot du modèle est au milieu (ex. cube temporaire). */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Kelp|Support")
 	bool bAutoBaseFromMeshBounds = true;
+	/** KELP_ENFONCEMENT [cm, monde] : profondeur à laquelle le pied du kelp est planté sous le sol,
+	 *  pour ne plus voir le bout de la tige. [0–50] */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Kelp|Support", meta = (ClampMin = "0"))
+	float AnchorDepth = 10.f;
+	/** KELP_REANCRAGE_CONTINU : un kelp non attaché (et non tenu) réessaie de s'ancrer toutes les ReattachRetryDelay secondes
+	 *  jusqu'à y parvenir, au lieu de rester couché au sol. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Kelp|Support")
+	bool bRetryAttachUntilAnchored = true;
 	UPROPERTY(EditAnywhere, Category = "Kelp|Support")
 	TEnumAsByte<ECollisionChannel> AttachTraceChannel = ECC_Visibility;
 	UPROPERTY(EditAnywhere, Category = "Kelp|Support")

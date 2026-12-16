@@ -18,6 +18,17 @@ class FIH2_API AFishEgg : public AInanimate
 public:
 	AFishEgg();
 
+	/** Embryon visible dans la coque (mesh choisi dans BP_FishEgg) : il bouge en idle par son matériau (MF_EggEmbryoIdle). */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> EmbryoMesh;
+
+	/** Goutte d'huile (vésicule vitelline) dans la coque, sans animation. */
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components")
+	TObjectPtr<UStaticMeshComponent> OilMesh;
+
+	/** Œuf tenu par le joueur : l'embryon se fige (comme l'incubation). Sans effet si l'état ne change pas. */
+	void SetHeldVisual(bool bHeld);
+
 	/** Classe du poisson qui sortira de l'œuf (celle du parent). */
 	UPROPERTY(VisibleInstanceOnly, BlueprintReadOnly, Category = "Egg")
 	TSubclassOf<AFish> FishClass;
@@ -51,4 +62,10 @@ public:
 
 	/** Fait avancer l'incubation ; prévient le panneau d'infos quand la seconde affichée change. */
 	void AdvanceIncubation(float DeltaSeconds);
+
+protected:
+	virtual void BeginPlay() override;
+
+private:
+	bool bHeldVisual = false;
 };

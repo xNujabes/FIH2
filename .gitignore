@@ -44,6 +44,7 @@
 # Precompiled Assets
 SourceArt/**/*.png
 SourceArt/**/*.tga
+!SourceArt/Shared/T_FIH2_Palette.png
 
 # Binary Files
 Binaries/*
@@ -77,3 +78,4 @@ Content/Map/Main.umap
 Content/Map/Main.umap
 Content/Map/Main.umap
 CLAUDE.md
+/SourceArt/_Scripts/__pycache__

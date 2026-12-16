@@ -22,6 +22,7 @@ static TAutoConsoleVariable<bool> CVarKelpDrawAttachDebug(
 AKelp::AKelp()
 {
 	Mesh->SetCollisionProfileName(TEXT("BlockAllDynamic"));
+	MaterialWPOType = EMaterialWPOType::Fucus; // ondulation MF_FucusSway, rejouée par la surbrillance
 	
 	AttachConstraint = CreateDefaultSubobject<UPhysicsConstraintComponent>(TEXT("AttachConstraint"));
 	AttachConstraint->SetupAttachment(Mesh);
@@ -48,7 +49,7 @@ void AKelp::BeginPlay()
 	SetActorTickEnabled(!bIsAttached);
 
 	// Kelp posé au-dessus du sol : il tombe, on réessaie à intervalles réguliers jusqu'à ce qu'il se pose.
-	if (!bIsAttached && SpawnAttachRetries > 0 && ReattachRetryDelay > 0.f)
+	if (!bIsAttached && (SpawnAttachRetries > 0 || bRetryAttachUntilAnchored) && ReattachRetryDelay > 0.f)
 	{
 		SpawnAttachAttemptsLeft = SpawnAttachRetries;
 		GetWorldTimerManager().SetTimer(ReattachTimerHandle, this, &AKelp::HandleReattachRetry, ReattachRetryDelay, false);
@@ -166,14 +167,16 @@ bool AKelp::TryAttachWithTrace(float TraceUp, float TraceDown, bool bScaleBySize
 	// Snap: upright, base on the impact point
 	const FRotator NewRot(0.f, GetActorRotation().Yaw, 0.f);
 	const FTransform Rotated(NewRot, FVector::ZeroVector, GetActorScale3D());
-	const FVector NewLoc = Hit.ImpactPoint - Rotated.TransformPosition(BaseLocal);
+	// Le pied est planté AnchorDepth sous la surface : le bout de la tige ne se voit plus.
+	const FVector AnchorPoint = Hit.ImpactPoint - FVector::UpVector * AnchorDepth;
+	const FVector NewLoc = AnchorPoint - Rotated.TransformPosition(BaseLocal);
 
 	Mesh->SetPhysicsLinearVelocity(FVector::ZeroVector);
 	Mesh->SetPhysicsAngularVelocityInDegrees(FVector::ZeroVector);
 	SetActorLocationAndRotation(NewLoc, NewRot, false, nullptr, ETeleportType::TeleportPhysics);
 
 	// Rigid joint at the base
-	AttachConstraint->SetWorldLocation(Hit.ImpactPoint);
+	AttachConstraint->SetWorldLocation(AnchorPoint);
 	AttachConstraint->SetConstrainedComponents(SupportComp, NAME_None, Mesh, NAME_None);
 
 	if (!AttachConstraint->ConstraintInstance.IsValidConstraintInstance())
@@ -188,7 +191,7 @@ bool AKelp::TryAttachWithTrace(float TraceUp, float TraceDown, bool bScaleBySize
 	bIsAttached = true;
 	AttachedSupport = SupportActor;
 	AttachedSupportComp = SupportComp;
-	AnchorWorldPoint = Hit.ImpactPoint;
+	AnchorWorldPoint = AnchorPoint;
 	StrainTimer = 0.f;
 	UE_LOG(LogKelp, Verbose, TEXT("[Kelp %s] Attached to %s"), *GetNameSafe(this), *GetNameSafe(SupportActor));
 	OnAttachedToSupport.Broadcast(this);
@@ -292,7 +295,7 @@ void AKelp::NotifyReleased()
 		return;
 	}
 
-	// Tentative immédiate, puis une seconde après ReattachRetryDelay (le kelp a pu se poser entre-temps).
+	// Tentative immédiate, puis d'autres toutes les ReattachRetryDelay secondes (le kelp a pu se poser entre-temps).
 	if (!TryAttach() && ReattachRetryDelay > 0.f)
 	{
 		GetWorldTimerManager().SetTimer(ReattachTimerHandle, this, &AKelp::HandleReattachRetry, ReattachRetryDelay, false);
@@ -315,6 +318,18 @@ void AKelp::HandleReattachRetry()
 	if (SpawnAttachAttemptsLeft > 0 && ReattachRetryDelay > 0.f)
 	{
 		--SpawnAttachAttemptsLeft;
+		GetWorldTimerManager().SetTimer(ReattachTimerHandle, this, &AKelp::HandleReattachRetry, ReattachRetryDelay, false);
+		return;
+	}
+
+	// Kelp couché au sol (bug « kelp non attaché couché sur le côté ») : tracé long, qui retrouve le sol
+	// même quand la base est sur le côté, puis nouvelle tentative plus tard jusqu'à l'ancrage.
+	if (bRetryAttachUntilAnchored && ReattachRetryDelay > 0.f)
+	{
+		if (TryAttachWithTrace(SpawnAttachTraceUp, SpawnAttachTraceDown, false))
+		{
+			return;
+		}
 		GetWorldTimerManager().SetTimer(ReattachTimerHandle, this, &AKelp::HandleReattachRetry, ReattachRetryDelay, false);
 	}
 }

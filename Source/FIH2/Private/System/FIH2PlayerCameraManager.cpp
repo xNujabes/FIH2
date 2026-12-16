@@ -7,6 +7,7 @@
 #include "EngineUtils.h"
 #include "GameFramework/Pawn.h"
 #include "GameFramework/PlayerController.h"
+#include "LandscapeProxy.h"
 
 void AFIH2PlayerCameraManager::UpdateViewTarget(FTViewTarget& OutVT, float DeltaTime)
 {
@@ -22,13 +23,11 @@ void AFIH2PlayerCameraManager::UpdateViewTarget(FTViewTarget& OutVT, float Delta
 void AFIH2PlayerCameraManager::KeepAboveFloor(FVector& InOutLocation)
 {
 	FloorComponents.RemoveAll([](const TWeakObjectPtr<UPrimitiveComponent>& Comp) { return !Comp.IsValid(); });
+	// Recherche espacée (FloorSearchInterval) : rattrape aussi un décor chargé après le démarrage.
+	RefreshFloorComponents();
 	if (FloorComponents.IsEmpty())
 	{
-		RefreshFloorComponents();
-		if (FloorComponents.IsEmpty())
-		{
-			return;
-		}
+		return;
 	}
 
 	// Tracé vertical limité aux composants sol : le kelp, les pierres ou les poissons ne comptent pas.
@@ -56,12 +55,12 @@ void AFIH2PlayerCameraManager::KeepAboveFloor(FVector& InOutLocation)
 void AFIH2PlayerCameraManager::RefreshFloorComponents()
 {
 	UWorld* World = GetWorld();
-	if (!World || FloorComponentTag == NAME_None)
+	if (!World)
 	{
 		return;
 	}
 
-	// Recherche espacée : pas de parcours du monde à chaque image quand la carte n'a pas de fond.
+	// Recherche espacée : pas de parcours du monde à chaque image.
 	const double Now = World->GetTimeSeconds();
 	if (LastFloorSearchTime >= 0.0 && Now - LastFloorSearchTime < FloorSearchInterval)
 	{
@@ -75,12 +74,33 @@ void AFIH2PlayerCameraManager::RefreshFloorComponents()
 		It->GetComponents<UPrimitiveComponent>(Primitives);
 		for (UPrimitiveComponent* Comp : Primitives)
 		{
-			if (Comp && Comp->ComponentHasTag(FloorComponentTag))
+			if (IsFloorComponent(Comp))
 			{
-				FloorComponents.Add(Comp);
+				FloorComponents.AddUnique(Comp);
 			}
 		}
 	}
+}
+
+bool AFIH2PlayerCameraManager::IsFloorComponent(const UPrimitiveComponent* Comp) const
+{
+	if (!Comp)
+	{
+		return false;
+	}
+	if (FloorComponentTag != NAME_None && Comp->ComponentHasTag(FloorComponentTag))
+	{
+		return true;
+	}
+	for (const FName& Tag : ExtraFloorComponentTags)
+	{
+		if (Tag != NAME_None && Comp->ComponentHasTag(Tag))
+		{
+			return true;
+		}
+	}
+	// Sol de l'environnement extérieur en Landscape : pris en compte sans tag.
+	return bLandscapeIsFloor && Cast<ALandscapeProxy>(Comp->GetOwner()) != nullptr;
 }
 
 bool AFIH2PlayerCameraManager::IsFloorActor(const AActor* Actor) const
@@ -123,7 +143,7 @@ void AFIH2PlayerCameraManager::UpdateSeeThrough(const FVector& CameraLocation, c
 			UPrimitiveComponent* Comp = Overlap.GetComponent();
 			AActor* Actor = Overlap.GetActor();
 			// Le fond reste visible et bloquant.
-			if (!Actor || !Comp || Comp->ComponentHasTag(FloorComponentTag) || IsFloorActor(Actor))
+			if (!Actor || !Comp || IsFloorComponent(Comp) || IsFloorActor(Actor))
 			{
 				continue;
 			}

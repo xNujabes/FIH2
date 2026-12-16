@@ -32,6 +32,15 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Sol")
 	FName FloorComponentTag = TEXT("SupportSurface");
 
+	/** CAMERA_SOL_TAGS_DECOR : tags supplémentaires de composants qui bloquent la caméra sans servir d'attache au kelp
+	 *  (ex. le sol de l'environnement extérieur : lui ajouter le tag de composant « CameraFloor »). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Sol")
+	TArray<FName> ExtraFloorComponentTags = { TEXT("CameraFloor") };
+
+	/** CAMERA_SOL_PAYSAGE : les Landscapes comptent aussi comme sol (sans tag à poser). */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Sol")
+	bool bLandscapeIsFloor = true;
+
 	/** CAMERA_SOL_MARGE [cm] : hauteur minimale de la caméra au-dessus du fond. [0–200] */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Sol", meta = (ClampMin = "0"))
 	float FloorMargin = 30.f;
@@ -41,7 +50,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Sol", meta = (ClampMin = "0"))
 	float FloorTraceUp = 100000.f;
 
-	/** CAMERA_SOL_RECHERCHE [s] : intervalle entre deux recherches des composants sol tant qu'aucun n'est trouvé. */
+	/** CAMERA_SOL_RECHERCHE [s] : intervalle entre deux recherches des composants sol (décor chargé en cours de partie). [0,5–5] */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Camera|Sol", meta = (ClampMin = "0.1"))
 	float FloorSearchInterval = 1.f;
 
@@ -65,6 +74,8 @@ private:
 	void UpdateSeeThrough(const FVector& CameraLocation, const AActor* ViewTargetActor);
 	/** Vrai si l'acteur porte un composant sol (il n'est jamais masqué). */
 	bool IsFloorActor(const AActor* Actor) const;
+	/** Vrai si le composant compte comme sol (tag du fond, tag décor ou Landscape). */
+	bool IsFloorComponent(const UPrimitiveComponent* Comp) const;
 
 	TArray<TWeakObjectPtr<UPrimitiveComponent>> FloorComponents;
 	double LastFloorSearchTime = -1.0;

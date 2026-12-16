@@ -3,6 +3,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Fish/Fish.h"
+#include "System/MaterialAnimParams.h"
 #include "UObject/ConstructorHelpers.h"
 
 AFishEgg::AFishEgg()
@@ -22,6 +23,34 @@ AFishEgg::AFishEgg()
 	Mesh->SetEnableGravity(true);
 	Mesh->SetLinearDamping(2.f);
 	Mesh->SetAngularDamping(2.f);
+
+	// Contenu de la coque : visuel seulement (la sphère de collision reste la coque).
+	EmbryoMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("EmbryoMesh"));
+	EmbryoMesh->SetupAttachment(Mesh);
+	EmbryoMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	EmbryoMesh->SetGenerateOverlapEvents(false);
+
+	OilMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("OilMesh"));
+	OilMesh->SetupAttachment(Mesh);
+	OilMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+	OilMesh->SetGenerateOverlapEvents(false);
+}
+
+void AFishEgg::BeginPlay()
+{
+	Super::BeginPlay();
+	FIH2MaterialCPD::Set(EmbryoMesh, FIH2MaterialCPD::WPOType, static_cast<float>(EMaterialWPOType::Embryo));
+	FIH2MaterialCPD::Set(EmbryoMesh, FIH2MaterialCPD::AnimAmount, 1.f);
+}
+
+void AFishEgg::SetHeldVisual(bool bHeld)
+{
+	if (bHeld == bHeldVisual)
+	{
+		return;
+	}
+	bHeldVisual = bHeld;
+	FIH2MaterialCPD::Set(EmbryoMesh, FIH2MaterialCPD::AnimAmount, bHeld ? 0.f : 1.f);
 }
 
 void AFishEgg::InitEgg(TSubclassOf<AFish> InFishClass, const FVector& InAdultScale, float InIncubationDuration, bool bInDiesInRedPollution)

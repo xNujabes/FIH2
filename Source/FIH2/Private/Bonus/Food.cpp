@@ -5,12 +5,14 @@
 #include "Engine/World.h"
 #include "Fish/Fish.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Inanimate/Kelp.h"
 #include "TimerManager.h"
 #include "Perception/AIPerceptionStimuliSourceComponent.h"
 #include "Perception/AISense_Sight.h"
 #include "System/FIH2Log.h"
 #include "System/GameplayEvents.h"
+#include "System/MaterialAnimParams.h"
 
 AFood::AFood()
 {
@@ -53,6 +55,11 @@ void AFood::BeginPlay()
 		else if (!bRequireAttachParentToGrow)
 		{
 			StartGrowth();
+		}
+		else if (Cast<AKelp>(GetOwner()))
+		{
+			// Fruit que le kelp vient de faire apparaître : AttachToKelp suit juste après le SpawnActor.
+			// Ne pas passer en Detached ici (physique + mangeable), sinon un poisson le casse dès son apparition.
 		}
 		else
 		{
@@ -106,6 +113,7 @@ void AFood::EndPlay(const EEndPlayReason::Type EndPlayReason)
 	GetWorldTimerManager().ClearTimer(FullyGrownTimerHandle);
 	GetWorldTimerManager().ClearTimer(DetachedFallbackTimerHandle);
 	GetWorldTimerManager().ClearTimer(DecayTimerHandle);
+	GetWorldTimerManager().ClearTimer(DecayVisualTimerHandle);
 
 	Super::EndPlay(EndPlayReason);
 }
@@ -263,6 +271,10 @@ void AFood::DetachFruit()
 	GetWorldTimerManager().ClearTimer(GrowthTimerHandle);
 	GetWorldTimerManager().ClearTimer(FullyGrownTimerHandle);
 
+	// Un fruit détaché pendant sa croissance (ex. saisi au clic) garde sa taille du moment, au lieu de sauter à
+	// MatureGrowthScale. L'échelle de la racine est absolue tant qu'il est attaché : c'est déjà son échelle monde.
+	const FVector DetachedScale = (CurrentGrowthState == EFoodGrowthState::Growing) ? GetActorScale3D() : MatureGrowthScale;
+
 	// Détacher AVANT de retirer l'échelle absolue : sinon l'échelle relative est réinterprétée dans l'espace du kelp
 	// (échelle non uniforme, ex. 1 x 1 x 15) et, si le kelp est penché, la transformation du fruit se cisaille.
 	DetachFromActor(FDetachmentTransformRules::KeepWorldTransform);
@@ -270,7 +282,7 @@ void AFood::DetachFruit()
 	{
 		PhysicsProxy->SetAbsolute(false, false, false);
 	}
-	SetActorScale3D(MatureGrowthScale);
+	SetActorScale3D(DetachedScale);
 
 	if (PhysicsProxy)
 	{
@@ -338,11 +350,48 @@ void AFood::StartDecay()
 	else
 	{
 		GetWorldTimerManager().SetTimer(DecayTimerHandle, this, &AFood::HandleDecayExpired, DecayDuration, false);
+		// Le fruit brunit progressivement jusqu'à sa disparition.
+		UpdateDecayVisual();
+		GetWorldTimerManager().SetTimer(DecayVisualTimerHandle, this, &AFood::UpdateDecayVisual, DecayVisualUpdateInterval, true);
 	}
+}
+
+namespace
+{
+	/** Nom du paramètre de pourriture de M_FucusVesicle (SourceArt/_Scripts/ue_build_materials.py, build_vesicle). */
+	const FName RotParameterName(TEXT("Rot"));
+
+	/** Écrit la pourriture [0–1] dans une instance dynamique de chaque slot de matériau du composant. */
+	void SetRotOnMaterials(UPrimitiveComponent* Component, float RotAlpha)
+	{
+		if (!Component)
+		{
+			return;
+		}
+		for (int32 i = 0; i < Component->GetNumMaterials(); ++i)
+		{
+			// Réutilise la MID déjà posée sur le slot (CreateAndSetMaterialInstanceDynamic n'en recrée pas).
+			if (UMaterialInstanceDynamic* MID = Component->CreateAndSetMaterialInstanceDynamic(i))
+			{
+				MID->SetScalarParameterValue(RotParameterName, RotAlpha);
+			}
+		}
+	}
+}
+
+void AFood::UpdateDecayVisual()
+{
+	const float Elapsed = GetWorldTimerManager().GetTimerElapsed(DecayTimerHandle);
+	const float DecayAlpha = (DecayDuration > 0.0f && Elapsed >= 0.0f) ? FMath::Clamp(Elapsed / DecayDuration, 0.0f, 1.0f) : 1.0f;
+	// Instance dynamique de matériau sur le fruit ET sur ses fragments (GeometryCollection) : un fruit pourri qui
+	// éclate donne des morceaux pourris. Le paramètre est un scalaire classique de M_FucusVesicle, pas un CPD.
+	SetRotOnMaterials(Mesh, DecayAlpha);
+	SetRotOnMaterials(GeometryCollection, DecayAlpha);
 }
 
 void AFood::HandleDecayExpired()
 {
+	GetWorldTimerManager().ClearTimer(DecayVisualTimerHandle);
 	if (!bIsEaten)
 	{
 		Destroy();
@@ -393,6 +442,7 @@ void AFood::TriggerEat_Implementation(AActor* EatInstigator, FVector HitLocation
 		GetWorldTimerManager().ClearTimer(FullyGrownTimerHandle);
 		GetWorldTimerManager().ClearTimer(DetachedFallbackTimerHandle);
 		GetWorldTimerManager().ClearTimer(DecayTimerHandle);
+		GetWorldTimerManager().ClearTimer(DecayVisualTimerHandle);
 
 		// If eaten while still attached to Kelp, detach cleanly and notify listeners
 		if (GetAttachParentActor())
@@ -423,7 +473,8 @@ void AFood::TriggerBreak_Implementation(AActor* BreakInstigator, FVector HitLoca
 	{
 		// Échelle monde attendue des fragments (échelle du fruit x échelle relative du GC), réappliquée après le
 		// détachement pour qu'une transformation déformée par un parent non uniforme ne passe pas aux morceaux.
-		const FVector FruitScale = (CurrentGrowthState == EFoodGrowthState::Growing) ? GetActorScale3D() : MatureGrowthScale;
+		// Fruit encore sur le kelp et mûr : échelle de maturité ; sinon (en croissance, ou détaché avec sa taille du moment) : échelle actuelle.
+		const FVector FruitScale = (CurrentGrowthState == EFoodGrowthState::FullyGrown) ? MatureGrowthScale : GetActorScale3D();
 		const FVector FragmentScale = FruitScale * GeometryCollection->GetRelativeScale3D();
 		GeometryCollection->DetachFromComponent(FDetachmentTransformRules::KeepWorldTransform);
 		GeometryCollection->SetWorldScale3D(FragmentScale);

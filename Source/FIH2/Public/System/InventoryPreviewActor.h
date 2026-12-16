@@ -25,8 +25,11 @@ public:
 	 * Construit l'aperçu de ActorClass : reprend ses meshes statiques par défaut (C++ et Blueprint),
 	 * ou OverrideMesh s'il est renseigné. Sans mesh trouvé, une sphère sert de repère.
 	 * OverlayMaterial (optionnel) signale que l'objet est tenu (même surbrillance que la sélection).
+	 * RootMeshVariant (optionnel) remplace le mesh racine de la classe : la variante tirée pour l'objet en main.
+	 * Les meshes de l'aperçu ont leur animation de matériau figée (un objet tenu reste inanimé).
 	 */
-	void BuildFrom(TSubclassOf<AActor> ActorClass, UStaticMesh* OverrideMesh, const FVector& PreviewScale, UMaterialInterface* OverlayMaterial);
+	void BuildFrom(TSubclassOf<AActor> ActorClass, UStaticMesh* OverrideMesh, const FVector& PreviewScale, UMaterialInterface* OverlayMaterial,
+		UStaticMesh* RootMeshVariant = nullptr);
 
 	/** Distance [cm] entre l'origine de l'aperçu et le bas de ses meshes : sert à le poser sur le sol visé sans l'y enfoncer. */
 	float GetBottomOffset() const { return BottomOffset; }

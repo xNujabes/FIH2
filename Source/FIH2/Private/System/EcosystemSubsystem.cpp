@@ -409,6 +409,7 @@ void UEcosystemSubsystem::Step(float Dt)
 		for (const TWeakObjectPtr<AFishEgg>& WeakEgg : Eggs)
 		{
 			AFishEgg* Egg = WeakEgg.Get();
+			if (Egg) { Egg->SetHeldVisual(Egg == HeldActor); } // l'embryon se fige tant que l'œuf est tenu
 			if (!Egg || Egg == HeldActor) { continue; }
 			if (bPollutionRed && Egg->bDiesInRedPollution) { ToKill.Add(Egg); continue; }
 			Egg->AdvanceIncubation(Dt);
