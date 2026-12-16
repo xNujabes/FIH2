@@ -15,7 +15,7 @@ Custom Primitive Data (CPD) - un seul jeu d'index pour tout le projet :
   0 SwimPhase   phase de nage (déjà posée par AFish)
   1 SwimAmount  0 = idle, 1 = nage          | œuf : IdleAmount (1 = l'embryon bouge)
   2 Struggle    0..1, poisson tenu          | œuf : Dead (coque opaque)
-  3 Famine      0..1, teinte rouge          | vésicule : Rot (pourriture)
+  3 Famine      0..1, teinte rouge          | (vésicule : Rot passe par une MID, plus par le CPD)
   4 Highlight   0..1, émissif
   5 WPOType     0 aucun, 1 poisson, 2 fucus, 3 embryon (lu par M_SelectionOverlay)
   6 AnimEnabled 1 animé, 0 figé (aperçu d'inventaire : l'objet tenu reste inanimé)
@@ -222,8 +222,10 @@ def finish_function(f):
     EAL.save_loaded_asset(f)
 
 
-def set_flags(m, ism=True, two_sided=False, blend=None):
+def set_flags(m, ism=True, two_sided=False, blend=None, gc=False):
     m.set_editor_property("used_with_instanced_static_meshes", ism)
+    # Fragments d'une GeometryCollection : sans ce drapeau, ils sont rendus avec le matériau par défaut (damier).
+    m.set_editor_property("used_with_geometry_collections", gc)
     m.set_editor_property("two_sided", two_sided)
     if blend is not None:
         m.set_editor_property("blend_mode", blend)
@@ -352,9 +354,9 @@ def build_palette_tint():
     return m
 
 
-def build_simple(name, roughness, extra=None, blend=None, two_sided=False):
+def build_simple(name, roughness, extra=None, blend=None, two_sided=False, gc=False):
     m = material(MAT + "/" + name)
-    set_flags(m, blend=blend, two_sided=two_sided)
+    set_flags(m, blend=blend, two_sided=two_sided, gc=gc)
     g = G(m)
     pal = g.palette()
     base = pal
@@ -366,12 +368,27 @@ def build_simple(name, roughness, extra=None, blend=None, two_sided=False):
     return m, g
 
 
+def _srgb_to_linear(hex_rgb):
+    """Couleur de palette sRGB (#rrggbb) -> valeur linéaire d'un paramètre vectoriel."""
+    def ch(v):
+        v /= 255.0
+        return v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4
+    return tuple(ch(int(hex_rgb[i:i + 2], 16)) for i in (1, 3, 5)) + (1.0,)
+
+
+VESICLE_COLOR = "#b08c2c"   # case « vesicle » de la palette (fih2_meshgen.py)
+
+
 def build_vesicle():
     def rot(g, pal):
-        r = g.scalar("Rot", 0.0, CPD["Famine"], "Rot")
+        # Couleur UNIE, pas la palette : les faces internes créées par la fracture (GC_FucusVesicle) ont des UV
+        # quelconques, et les fragments montraient des rayures d'autres cases de la palette.
+        base = g.vector("VesicleColor", _srgb_to_linear(VESICLE_COLOR), "Vesicle")
+        # Rot : scalaire classique, piloté par une MID (AFood::UpdateDecayVisual) sur le fruit et ses fragments.
+        r = g.scalar("Rot", 0.0, None, "Rot")
         rc = g.vector("RotTint", (0.45, 0.33, 0.2, 1.0), "Rot")
-        return g.lerp(pal, g.binop(unreal.MaterialExpressionMultiply, pal, rc, "RGB", ""), r, "RGB")
-    m, g = build_simple("M_FucusVesicle", 0.3, rot)
+        return g.lerp(base, g.binop(unreal.MaterialExpressionMultiply, base, rc, "RGB", ""), r, "RGB")
+    m, g = build_simple("M_FucusVesicle", 0.3, rot, gc=True)
     finish_material(m)
     return m
 
