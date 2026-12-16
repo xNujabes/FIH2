@@ -138,6 +138,9 @@ The **settings screen** has three sections, with "Reset" and "Apply" buttons:
         *   `BP_Fish` lowers hunger on a timer and destroys the fish at 0 if `CanStarveToDeath()` allows it.
     *   The "Eat Sphere Collision" overlap calls `IEatable::TriggerEat` on the food.
     *   `GrowthProgress` (0 to 1) tracks a fry's growth. `FFishReproductionSettings` holds the species' breeding, egg and fry settings.
+    *   **Hungry look (US-06):** a hungry fish turns red (`FamineTintByHunger`) and beats its tail more weakly (`FamineSwimFactorByHunger`). Its real speed does not change.
+        *   While `Hunger` ≤ `HungerOverlayMaxHunger` (1), it blinks red through every other object: `M_HungerXRay` (translucent, unlit, depth test disabled, built by `ue_build_materials.py`) is set as the mesh's overlay material. It never replaces another overlay (selection highlight) and comes back once that one is removed.
+    *   **Scale pop:** the ecosystem sets the growth scale with `SetBaseScale`, never `SetActorScale3D`, so a pop can play on top of it. A fry appears at `HatchPopStartFactor` of its size and grows with a small overshoot (`PlayHatchPop`). At maturity, the fish shrinks to `MaturePopStartFactor` and springs back, which hides the switch from the fry mesh to the adult mesh (`PlayMaturePop`).
 *   **`AFishController` / `BP_FishController` (`AAIController`):**
     *   `UAIPerceptionComponent` with a sight sense: 1500 radius, 1800 lose radius, 180° peripheral angle.
     *   Runs `BT_Fish`. The Blueprint writes perceived fruit into the blackboard.
@@ -158,6 +161,7 @@ The **settings screen** has three sections, with "Reset" and "Apply" buttons:
 *   **`AFishEgg` / `BP_FishEgg` (`AInanimate`):** egg laid by an adult.
     *   The ecosystem drives the incubation. It pauses while the player holds the egg, and the egg dies if pollution is in the red zone.
     *   The info panel shows the incubation progress.
+    *   **Hatching warning:** during the last `HatchWarningTime` seconds (3 s) the shell swells (`HatchSwellAmount`), pulses (`HatchTrembleAmount`) and the embryo moves more (`HatchEmbryoAgitation`). It freezes while the egg is held, like the incubation.
 *   **`APredatorFish`:** empty subclass of `AFish`, kept for a future level.
 
 ### 3. Plants, Food and Decor
@@ -168,6 +172,8 @@ The **settings screen** has three sections, with "Reset" and "Apply" buttons:
     *   **Anchoring:** a physics constraint holds it to a support surface (a component tagged `SupportSurface`, or an actor implementing `ISupportSurface`). An upright spring keeps it standing.
     *   **Uprooting:** pulling a grabbed kelp builds up strain. Above `DetachStrainThreshold` for `DetachHoldTime` it is uprooted. After release it tries to anchor again (`ReattachRetryDelay`).
     *   **Spawn placement:** when it spawns, it traces down and is placed directly on the seabed. A body falling onto a slope could go through triangle collision.
+    *   **Planting:** a kelp placed or released by the player does not jump onto its anchor. Its body turns kinematic and slides and straightens to its anchored pose in `PlantDuration` (0.45 s, ease-out), then the joint is created (`FinishAttach`). Level decor anchors at once.
+    *   **Anchoring animation:** when it anchors, its frond sway starts at `AttachSwayPeak` (3×) and settles back to normal in `AttachSwayDuration` (1.6 s), through Custom Primitive Data 6 (`AnimEnabled`). Kelp that anchors during the first `AttachAnimMinWorldTime` second (level decor) does not play it.
 *   **`AFood` / `BP_Food` (`IBreakable`, `IEatable`):**
     *   **Components:** a `UBoxComponent` physics proxy as root, a Chaos `UGeometryCollectionComponent` (`GC_Food`), and an AI perception stimuli source.
     *   **Lifecycle:**
@@ -293,6 +299,9 @@ Default sequence:
 | 10 | Select the fry | The fry is selected (60 s timeout) |
 | 11 | Keep the balance | Keep the gauge out of the red for 60 s |
 
+*   **Starting hunger per level:** `ULevelConfig::StartFishHunger` (-1 = `BP_Fish`'s value) is given to the level's fish and to fish placed from the inventory, not to fry. Free mode uses 3 (sated); hunger then drops as usual.
+*   **Main menu fish:** the menu forces `ULevelConfig::bHungerDecayEnabled` to false and spawns its fish at 3/3: `AFish::SetHunger` and `AddHunger` ignore any decrease, so they never starve or blink.
+*   **Starting hunger:** when the tutorial starts, every fish gets `StartFishHunger` (2 of 3, so it does not blink red; -1 keeps `BP_Fish`'s 1).
 *   **Step options:** a step can highlight tagged actors, frame the camera on them, force the fish's hunger, shorten breeding timers, or use a timeout so the player never gets stuck.
 *   **Lost egg:** if the followed egg dies, the tutorial goes back to the "wait for an egg" step.
 *   **Final step:** it turns defeat and starvation back on. Going into the red resets the countdown, with a message.

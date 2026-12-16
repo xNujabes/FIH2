@@ -5,7 +5,7 @@ FIH2 - Matériaux des meshes low poly (Unreal 5.8, Python éditeur).
 Crée ou reconstruit :
   /Game/Material/Functions/MF_FishSwim, MF_FucusSway, MF_EggEmbryoIdle  (WPO partagés)
   /Game/Material/M_Fish_Master, M_Fucus_Master, M_PaletteTint, M_FishEgg_Shell,
-  M_FishEgg_Embryo, M_FishEgg_Oil, M_FucusVesicle
+  M_FishEgg_Embryo, M_FishEgg_Oil, M_FucusVesicle, M_HungerXRay
   /Game/Material/Instances/MI_*
 et ajoute le WPO choisi par Custom Primitive Data à M_SelectionOverlay, pour que la
 surbrillance suive les meshes animés.
@@ -419,6 +419,43 @@ def build_egg(mf_embryo):
     return m, m2, m3
 
 
+HUNGER_BLINK_HLSL = """
+// Clignotement 0..1 : sinus remis entre 0 et 1, durci par Sharp (1 = doux, 3 = flash bref).
+float p = 0.5 + 0.5 * sin(T * Freq * %(tau)s);
+return pow(p, Sharp);
+""" % dict(tau=TAU)
+
+
+def build_hunger_xray(mf_fish):
+    """Overlay du poisson affamé (US-06) : rouge clignotant, sans test de profondeur, donc visible à travers
+    les autres objets. Posé par AFish (HungerOverlayMaterial) ; rejoue la nage (MF_FishSwim, CPD du poisson)."""
+    m = material(MAT + "/M_HungerXRay")
+    set_flags(m, ism=False, blend=unreal.BlendMode.BLEND_TRANSLUCENT)
+    m.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_UNLIT)
+    m.set_editor_property("disable_depth_test", True)
+    g = G(m)
+    t = g.e(unreal.MaterialExpressionTime, -1100)
+    freq = g.scalar("BlinkFreq", 1.5, group="Hunger")        # FAMINE_XRAY_FREQ [Hz] [0,5–4]
+    sharp = g.scalar("BlinkSharpness", 2.0, group="Hunger")  # FAMINE_XRAY_DURETE [1–4]
+    pulse = g.custom(HUNGER_BLINK_HLSL, [("T", (t, "")), ("Freq", (freq, "")), ("Sharp", (sharp, ""))],
+                     out=unreal.CustomMaterialOutputType.CMOT_FLOAT1, desc="Blink")
+    color = g.vector("Color", (1.0, 0.04, 0.02, 1.0), "Hunger")
+    inten = g.scalar("Intensity", 4.0, group="Hunger")       # FAMINE_XRAY_INTENSITE [1–10]
+    opmin = g.scalar("OpacityMin", 0.1, group="Hunger")      # FAMINE_XRAY_OPACITE_MIN [0–0,5]
+    opmax = g.scalar("OpacityMax", 0.7, group="Hunger")      # FAMINE_XRAY_OPACITE_MAX [0,3–1]
+    emis = g.binop(unreal.MaterialExpressionMultiply, g.binop(unreal.MaterialExpressionMultiply, color, inten), pulse)
+    g.out(emis, unreal.MaterialProperty.MP_EMISSIVE_COLOR)
+    g.out(g.lerp(opmin, opmax, pulse), unreal.MaterialProperty.MP_OPACITY)
+    g.out(g.call(mf_fish), unreal.MaterialProperty.MP_WORLD_POSITION_OFFSET, "WPO")
+    finish_material(m)
+    return m
+
+
+def run_hunger_xray():
+    """Construit seulement M_HungerXRay, sur le MF_FishSwim existant (sans tout reconstruire)."""
+    return build_hunger_xray(unreal.load_asset(FN + "/MF_FishSwim"))
+
+
 def patch_selection_overlay(mf_fish, mf_fucus, mf_embryo):
     """Ajoute à M_SelectionOverlay le WPO du mesh surligné (CPD 5 = WPOType)."""
     m = unreal.load_asset(MAT + "/M_SelectionOverlay")
@@ -465,6 +502,7 @@ def run(patch_overlay=True):
     tint = build_palette_tint()
     ves = build_vesicle()
     shell, emb, oil = build_egg(mf_emb)
+    build_hunger_xray(mf_fish)
     if patch_overlay:
         patch_selection_overlay(mf_fish, mf_fucus, mf_emb)
     out = dict(
