@@ -25,7 +25,7 @@ namespace FIH2MaterialCPD
 	constexpr int32 AnimAmount = 1;
 	/** Poisson : 0..1, se débat (tenu par le joueur). Œuf : 1 = coque morte (opaque). */
 	constexpr int32 Struggle = 2;
-	/** Poisson : 0..1, teinte de famine. Vésicule : pourriture. */
+	/** Poisson : 0..1, teinte de famine. (La pourriture de la vésicule passe par une MID, paramètre Rot.) */
 	constexpr int32 Tint = 3;
 	/** 0..1, émissif de surbrillance (réservé). */
 	constexpr int32 Highlight = 4;

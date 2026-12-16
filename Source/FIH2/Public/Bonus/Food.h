@@ -72,7 +72,7 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Food|Decay", meta = (ClampMin = "0.0"))
 	float DetachedFallbackDecayDelay = 15.0f;
 	/** FRUIT_POURRITURE_MAJ [s] : intervalle de mise à jour de la teinte de pourriture (paramètre Rot de M_FucusVesicle,
-	 *  Custom Primitive Data 3), qui passe de 0 à 1 pendant DecayDuration. [0,1–1] */
+	 *  via une instance dynamique du fruit et de ses fragments), qui passe de 0 à 1 pendant DecayDuration. [0,1–1] */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Food|Decay", meta = (ClampMin = "0.02"))
 	float DecayVisualUpdateInterval = 0.25f;
 
@@ -139,7 +139,7 @@ protected:
 
 	void UpdateGrowth();
 	void HandleDecayExpired();
-	/** Pousse l'avancement de la pourriture [0–1] vers le matériau (Custom Primitive Data, index Tint = Rot de la vésicule). */
+	/** Pousse l'avancement de la pourriture [0–1] vers le paramètre Rot des instances dynamiques du fruit et de ses fragments. */
 	void UpdateDecayVisual();
 	void SetGrowthState(EFoodGrowthState NewState);
 	UFUNCTION()

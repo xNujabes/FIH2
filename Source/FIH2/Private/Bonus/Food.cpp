@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "Fish/Fish.h"
 #include "GeometryCollection/GeometryCollectionComponent.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Inanimate/Kelp.h"
 #include "TimerManager.h"
 #include "Perception/AIPerceptionStimuliSourceComponent.h"
@@ -355,12 +356,37 @@ void AFood::StartDecay()
 	}
 }
 
+namespace
+{
+	/** Nom du paramètre de pourriture de M_FucusVesicle (SourceArt/_Scripts/ue_build_materials.py, build_vesicle). */
+	const FName RotParameterName(TEXT("Rot"));
+
+	/** Écrit la pourriture [0–1] dans une instance dynamique de chaque slot de matériau du composant. */
+	void SetRotOnMaterials(UPrimitiveComponent* Component, float RotAlpha)
+	{
+		if (!Component)
+		{
+			return;
+		}
+		for (int32 i = 0; i < Component->GetNumMaterials(); ++i)
+		{
+			// Réutilise la MID déjà posée sur le slot (CreateAndSetMaterialInstanceDynamic n'en recrée pas).
+			if (UMaterialInstanceDynamic* MID = Component->CreateAndSetMaterialInstanceDynamic(i))
+			{
+				MID->SetScalarParameterValue(RotParameterName, RotAlpha);
+			}
+		}
+	}
+}
+
 void AFood::UpdateDecayVisual()
 {
 	const float Elapsed = GetWorldTimerManager().GetTimerElapsed(DecayTimerHandle);
 	const float DecayAlpha = (DecayDuration > 0.0f && Elapsed >= 0.0f) ? FMath::Clamp(Elapsed / DecayDuration, 0.0f, 1.0f) : 1.0f;
-	// M_FucusVesicle lit Rot sur le même index que la teinte de famine du poisson (voir System/MaterialAnimParams.h).
-	FIH2MaterialCPD::Set(Mesh, FIH2MaterialCPD::Tint, DecayAlpha);
+	// Instance dynamique de matériau sur le fruit ET sur ses fragments (GeometryCollection) : un fruit pourri qui
+	// éclate donne des morceaux pourris. Le paramètre est un scalaire classique de M_FucusVesicle, pas un CPD.
+	SetRotOnMaterials(Mesh, DecayAlpha);
+	SetRotOnMaterials(GeometryCollection, DecayAlpha);
 }
 
 void AFood::HandleDecayExpired()
