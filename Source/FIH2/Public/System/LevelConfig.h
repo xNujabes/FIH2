@@ -137,6 +137,21 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hunger", meta = (ClampMin = "0", ClampMax = "3"))
 	int32 StarvingHungerMax = 0;
 
+	/**
+	 * FAIM_DECROISSANTE (vrai) : faux = la faim des poissons ne descend jamais (AFish ignore toute baisse).
+	 * Le menu principal l'impose à faux : ses poissons restent rassasiés et ne clignotent pas.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hunger")
+	bool bHungerDecayEnabled = true;
+
+	/**
+	 * FAIM_DEPART_POISSONS (-1 [-1–3]) : faim donnée aux poissons du niveau et à ceux posés depuis l'inventaire (pas aux
+	 * alevins, qui prennent FryStartHunger). -1 = faim du Blueprint du poisson (BP_Fish : 1). Mode libre : 3 (rassasiés).
+	 * Le tutoriel a son propre réglage (UTutorialSequence::StartFishHunger), appliqué à son démarrage.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Hunger", meta = (ClampMin = "-1", ClampMax = "3"))
+	int32 StartFishHunger = -1;
+
 	// ---------------------------------------------------------------- Reproduction (D-06)
 	/** Désactive la reproduction dans ce niveau. Les réglages de ponte, d'œuf et d'alevin sont propres à chaque
 	 *  espèce : voir AFish::Reproduction dans le Blueprint du poisson. */

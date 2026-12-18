@@ -362,7 +362,9 @@ void AMouseController::ApplyHighlight(AActor* Actor)
 			continue;
 		}
 		SavedOverlays.Add(MeshComp, MeshComp->GetOverlayMaterial());
-		MeshComp->SetOverlayMaterial(SelectionOverlayMaterial);
+		// Un poisson (alevin surtout) a ses propres réglages de nage : la surbrillance doit onduler comme lui.
+		AFish* Fish = Cast<AFish>(Actor);
+		MeshComp->SetOverlayMaterial(Fish ? Fish->GetMatchingOverlay(SelectionOverlayMaterial) : SelectionOverlayMaterial.Get());
 	}
 }
 
@@ -457,7 +459,8 @@ void AMouseController::SetPersistentHighlight(AActor* Actor, UMaterialInterface*
 		}
 		else if (!Material || MeshComp->IsVisible())
 		{
-			MeshComp->SetOverlayMaterial(Material);
+			AFish* Fish = Cast<AFish>(Actor);
+			MeshComp->SetOverlayMaterial(Fish ? Fish->GetMatchingOverlay(Material) : Material);
 		}
 	}
 }

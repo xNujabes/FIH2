@@ -176,6 +176,13 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tutorial|Maintain", meta = (ClampMin = "0.5"))
 	float MaintainResetMessageDuration = 2.f;
 
+	/**
+	 * TUTO_FAIM_DEPART (2 [-1–3]) : faim donnée à tous les poissons au démarrage du tutoriel (2/3 : ni rassasiés, ni affamés,
+	 * donc sans le clignotement rouge, FAMINE_XRAY_SEUIL = 1). -1 = faim du Blueprint du poisson (BP_Fish : 1).
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tutorial", meta = (ClampMin = "-1", ClampMax = "3"))
+	int32 StartFishHunger = 2;
+
 	/** TUTO_FAIM_MIN_ENTREE_ETAPE8 (1 [0–2]) : faim minimale donnée aux poissons à l'entrée du maintien, pour qu'ils ne meurent pas aussitôt. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Tutorial|Maintain", meta = (ClampMin = "0", ClampMax = "3"))
 	int32 MinHungerOnMaintain = 1;

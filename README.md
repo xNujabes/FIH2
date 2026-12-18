@@ -138,6 +138,9 @@ The **settings screen** has three sections, with "Reset" and "Apply" buttons:
         *   `BP_Fish` lowers hunger on a timer and destroys the fish at 0 if `CanStarveToDeath()` allows it.
     *   The "Eat Sphere Collision" overlap calls `IEatable::TriggerEat` on the food.
     *   `GrowthProgress` (0 to 1) tracks a fry's growth. `FFishReproductionSettings` holds the species' breeding, egg and fry settings.
+    *   **Hungry look (US-06):** a hungry fish turns red (`FamineTintByHunger`) and beats its tail more weakly (`FamineSwimFactorByHunger`). Its real speed does not change.
+        *   While `Hunger` ≤ `HungerOverlayMaxHunger` (1), it blinks red through every other object: `M_HungerXRay` (translucent, unlit, depth test disabled, built by `ue_build_materials.py`) is set as the mesh's overlay material. It never replaces another overlay (selection highlight) and comes back once that one is removed.
+    *   **Scale pop:** the ecosystem sets the growth scale with `SetBaseScale`, never `SetActorScale3D`, so a pop can play on top of it. A fry appears at `HatchPopStartFactor` of its size and grows with a small overshoot (`PlayHatchPop`). At maturity, the fish shrinks to `MaturePopStartFactor` and springs back, which hides the switch from the fry mesh to the adult mesh (`PlayMaturePop`).
 *   **`AFishController` / `BP_FishController` (`AAIController`):**
     *   `UAIPerceptionComponent` with a sight sense: 1500 radius, 1800 lose radius, 180° peripheral angle.
     *   Runs `BT_Fish`. The Blueprint writes perceived fruit into the blackboard.
@@ -158,6 +161,7 @@ The **settings screen** has three sections, with "Reset" and "Apply" buttons:
 *   **`AFishEgg` / `BP_FishEgg` (`AInanimate`):** egg laid by an adult.
     *   The ecosystem drives the incubation. It pauses while the player holds the egg, and the egg dies if pollution is in the red zone.
     *   The info panel shows the incubation progress.
+    *   **Hatching warning:** during the last `HatchWarningTime` seconds (3 s) the shell swells (`HatchSwellAmount`), pulses (`HatchTrembleAmount`) and the embryo moves more (`HatchEmbryoAgitation`). It freezes while the egg is held, like the incubation.
 *   **`APredatorFish`:** empty subclass of `AFish`, kept for a future level.
 
 ### 3. Plants, Food and Decor
@@ -168,6 +172,8 @@ The **settings screen** has three sections, with "Reset" and "Apply" buttons:
     *   **Anchoring:** a physics constraint holds it to a support surface (a component tagged `SupportSurface`, or an actor implementing `ISupportSurface`). An upright spring keeps it standing.
     *   **Uprooting:** pulling a grabbed kelp builds up strain. Above `DetachStrainThreshold` for `DetachHoldTime` it is uprooted. After release it tries to anchor again (`ReattachRetryDelay`).
     *   **Spawn placement:** when it spawns, it traces down and is placed directly on the seabed. A body falling onto a slope could go through triangle collision.
+    *   **Planting:** a kelp placed or released by the player does not jump onto its anchor. Its body turns kinematic and slides and straightens to its anchored pose in `PlantDuration` (0.45 s, ease-out), then the joint is created (`FinishAttach`). Level decor anchors at once.
+    *   **Anchoring animation:** when it anchors, its frond sway starts at `AttachSwayPeak` (3×) and settles back to normal in `AttachSwayDuration` (1.6 s), through Custom Primitive Data 6 (`AnimEnabled`). Kelp that anchors during the first `AttachAnimMinWorldTime` second (level decor) does not play it.
 *   **`AFood` / `BP_Food` (`IBreakable`, `IEatable`):**
     *   **Components:** a `UBoxComponent` physics proxy as root, a Chaos `UGeometryCollectionComponent` (`GC_Food`), and an AI perception stimuli source.
     *   **Lifecycle:**
@@ -267,6 +273,22 @@ The numbers below are the defaults of `ULevelConfig` and `FFishReproductionSetti
 
 ---
 
+## Ecosystem Feedback (US-52, US-53, US-55)
+
+`UEcosystemFeedbackSubsystem` (`UTickableWorldSubsystem`, game and PIE worlds) turns the ecosystem state into visual feedback. It only reads `UEcosystemSubsystem::GetSnapshot()` and never changes the rules. Nothing is placed in the maps: it spawns one transient actor that holds a post-process component and two instanced static mesh components. Every value lives in **Project Settings > Game > FIH2 Feedback** (`UEcosystemFeedbackSettings`, `DefaultGame.ini`).
+
+*   **Murky water (US-52):** above `TurbidityPollutionStart` (20) pollution the water clouds, up to `TurbidityPollutionFull` (80). The turbidity follows pollution smoothly (`TurbidityInterpSpeed`).
+    *   The map's `ExponentialHeightFog` gets denser (up to ×`TurbidityFogDensityMultiplier`, 2) and greener-browner (`TurbidityFogTint`). Its original values are restored when the world ends.
+    *   An unbound post-process (priority 10) blends in lower saturation and contrast and a tint.
+    *   Suspended particles become more numerous and browner.
+*   **Ambient particles and O₂ bubbles (US-53):**
+    *   Suspended particles live in a 40 m cube placed just ahead of the camera, since the tank is about 210 × 210 × 100 m. They drift slowly, wrap around the cube and hide outside the water. 150 in clear water, 350 at full turbidity.
+    *   Each mature, anchored kelp (fucus) releases `BubblesPerSecondPerKelp` (0.8) bubbles from the upper part of its fronds, so more kelp means more oxygen and more bubbles. A bubble rises with a slight zigzag and dissolves after `BubbleMaxRise` (15 m) or at the surface. At most `MaxBubbles` (60) at once.
+    *   Materials: `/Game/Material/Ambient/M_AmbientParticle` (parameters `Color`, `Opacity`) and `M_AmbientBubble`, built by `SourceArt/_Scripts/ue_build_ambient.py`. The folder and `/Engine/BasicShapes` are in `DirectoriesToAlwaysCook`, because only the settings reference them.
+*   **Pulsing gauge (US-55):** while the global gauge is at or above the level's `DefeatGaugeThreshold` (50 by default, `GaugePulseThreshold` can override it), `SB_BarGauge` and `Txt_GaugeValue` of `WBP_EcosystemHUD` pulse in scale (+6 %) and opacity. The beat goes from 1 Hz to 2.5 Hz as the defeat timer fills, and fades in and out instead of stopping abruptly. The widgets are found by name, so renaming them in the WBP needs the same change in the settings.
+
+---
+
 ## Guided Tutorial (Level 1)
 
 `UTutorialSubsystem` plays a `UTutorialSequence` (`DA_TutorialSequence`) step by step, without any Tick:
@@ -293,6 +315,9 @@ Default sequence:
 | 10 | Select the fry | The fry is selected (60 s timeout) |
 | 11 | Keep the balance | Keep the gauge out of the red for 60 s |
 
+*   **Starting hunger per level:** `ULevelConfig::StartFishHunger` (-1 = `BP_Fish`'s value) is given to the level's fish and to fish placed from the inventory, not to fry. Free mode uses 3 (sated); hunger then drops as usual.
+*   **Main menu fish:** the menu forces `ULevelConfig::bHungerDecayEnabled` to false and spawns its fish at 3/3: `AFish::SetHunger` and `AddHunger` ignore any decrease, so they never starve or blink.
+*   **Starting hunger:** when the tutorial starts, every fish gets `StartFishHunger` (2 of 3, so it does not blink red; -1 keeps `BP_Fish`'s 1).
 *   **Step options:** a step can highlight tagged actors, frame the camera on them, force the fish's hunger, shorten breeding timers, or use a timeout so the player never gets stuck.
 *   **Lost egg:** if the followed egg dies, the tutorial goes back to the "wait for an egg" step.
 *   **Final step:** it turns defeat and starvation back on. Going into the red resets the countdown, with a message.
@@ -403,6 +428,7 @@ Two custom collision profiles and channels are defined in `DefaultEngine.ini`:
 | `ULevelConfig::Inventory` | `FInventoryEntry` rows | Items the player can place in a level, with their quantities |
 | `BP_Fish` class defaults | `FFishReproductionSettings` | Breeding, egg and fry of the species |
 | Project Settings > Game > FIH2 | `UFIH2ProjectSettings` | Save slot, catalogue, menu map, theme, audio routing, default settings |
+| Project Settings > Game > FIH2 Feedback | `UEcosystemFeedbackSettings` | Murky water, ambient particles and bubbles, pulsing gauge |
 
 ---
 
