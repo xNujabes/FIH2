@@ -273,6 +273,22 @@ The numbers below are the defaults of `ULevelConfig` and `FFishReproductionSetti
 
 ---
 
+## Ecosystem Feedback (US-52, US-53, US-55)
+
+`UEcosystemFeedbackSubsystem` (`UTickableWorldSubsystem`, game and PIE worlds) turns the ecosystem state into visual feedback. It only reads `UEcosystemSubsystem::GetSnapshot()` and never changes the rules. Nothing is placed in the maps: it spawns one transient actor that holds a post-process component and two instanced static mesh components. Every value lives in **Project Settings > Game > FIH2 Feedback** (`UEcosystemFeedbackSettings`, `DefaultGame.ini`).
+
+*   **Murky water (US-52):** above `TurbidityPollutionStart` (20) pollution the water clouds, up to `TurbidityPollutionFull` (80). The turbidity follows pollution smoothly (`TurbidityInterpSpeed`).
+    *   The map's `ExponentialHeightFog` gets denser (up to ×`TurbidityFogDensityMultiplier`, 2) and greener-browner (`TurbidityFogTint`). Its original values are restored when the world ends.
+    *   An unbound post-process (priority 10) blends in lower saturation and contrast and a tint.
+    *   Suspended particles become more numerous and browner.
+*   **Ambient particles and O₂ bubbles (US-53):**
+    *   Suspended particles live in a 40 m cube placed just ahead of the camera, since the tank is about 210 × 210 × 100 m. They drift slowly, wrap around the cube and hide outside the water. 150 in clear water, 350 at full turbidity.
+    *   Each mature, anchored kelp (fucus) releases `BubblesPerSecondPerKelp` (0.8) bubbles from the upper part of its fronds, so more kelp means more oxygen and more bubbles. A bubble rises with a slight zigzag and dissolves after `BubbleMaxRise` (15 m) or at the surface. At most `MaxBubbles` (60) at once.
+    *   Materials: `/Game/Material/Ambient/M_AmbientParticle` (parameters `Color`, `Opacity`) and `M_AmbientBubble`, built by `SourceArt/_Scripts/ue_build_ambient.py`. The folder and `/Engine/BasicShapes` are in `DirectoriesToAlwaysCook`, because only the settings reference them.
+*   **Pulsing gauge (US-55):** while the global gauge is at or above the level's `DefeatGaugeThreshold` (50 by default, `GaugePulseThreshold` can override it), `SB_BarGauge` and `Txt_GaugeValue` of `WBP_EcosystemHUD` pulse in scale (+6 %) and opacity. The beat goes from 1 Hz to 2.5 Hz as the defeat timer fills, and fades in and out instead of stopping abruptly. The widgets are found by name, so renaming them in the WBP needs the same change in the settings.
+
+---
+
 ## Guided Tutorial (Level 1)
 
 `UTutorialSubsystem` plays a `UTutorialSequence` (`DA_TutorialSequence`) step by step, without any Tick:
@@ -412,6 +428,7 @@ Two custom collision profiles and channels are defined in `DefaultEngine.ini`:
 | `ULevelConfig::Inventory` | `FInventoryEntry` rows | Items the player can place in a level, with their quantities |
 | `BP_Fish` class defaults | `FFishReproductionSettings` | Breeding, egg and fry of the species |
 | Project Settings > Game > FIH2 | `UFIH2ProjectSettings` | Save slot, catalogue, menu map, theme, audio routing, default settings |
+| Project Settings > Game > FIH2 Feedback | `UEcosystemFeedbackSettings` | Murky water, ambient particles and bubbles, pulsing gauge |
 
 ---
 
