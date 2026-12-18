@@ -21,6 +21,7 @@
 #include "Menu/MenuOptionRowWidget.h"
 #include "Menu/MenuTheme.h"
 #include "Menu/MenuTweenSubsystem.h"
+#include "System/FIH2AudioSubsystem.h"
 #include "MenuWidgetHelpers.h"
 #include "TimerManager.h"
 
@@ -621,6 +622,7 @@ void UPlayModeScreen::PlayFreeModeUnlock(const FLevelCatalogEntry& Entry)
 		}
 		UnlockedCard->SetupCard(Entry, ELevelCardState::Available, 2);
 		UnlockedCard->SetStateLabel(LOCTEXT("FreeModeUnlocked", "● Débloqué !"), UMenuTheme::Get().CompletedColor);
+		UFIH2AudioSubsystem::PlayCue(UnlockedCard, EFIH2SoundCue::FreeModeUnlock);
 		if (UWidget* FocusTarget = UnlockedCard->GetFocusTarget())
 		{
 			FocusTarget->SetFocus();

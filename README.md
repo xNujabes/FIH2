@@ -29,7 +29,7 @@ The player acts with the mouse only: grab, drag and throw objects with physics, 
 | Visual feedback: hungry fish, murky water, O₂ bubbles, pulsing gauge | Done |
 | Low poly 3D models (fucus, vesicle, seabream, egg, stones, sand, outer seabed) and material animations | Done |
 | Levels 2 and 3 | Listed as "Coming soon" in the level catalogue, no map yet (V2) |
-| Audio | Sound classes and sound mix only, no sound asset yet |
+| Audio | Basic placeholder sounds (US-27): looping ambience, object placed, UI click, win, loss, vesicle burst, free mode unlock |
 | Predator fish | Empty class (`APredatorFish`), ignored by the simulation (V2) |
 
 ---
@@ -65,7 +65,7 @@ Content/
 │   ├── Instances/ MI_* material instances
 │   └── Ambient/   M_AmbientParticle, M_AmbientBubble
 ├── Environnement/ Caustics material
-└── Audio/         SC_Master, SC_Music, SC_SFX, SMX_UserSettings
+└── Audio/         SC_Master, SC_Music, SC_SFX, SMX_UserSettings, DA_SoundBank, Sounds/ (SW_* placeholder sounds)
 
 SourceArt/         Blender (.blend) and FBX sources, one folder per family (Fish, Fucus, Vesicle, Egg,
 │                  Stones, Sand, Seabed, Shared), see SourceArt/README_Meshes.md
@@ -224,10 +224,16 @@ The **settings screen** has three sections, with "Reset" and "Apply" buttons:
     *   Loads or creates the save slot `FIH2_Profile` (`UFIH2SaveGame`, format version 1). An unreadable file or an unknown version gives a fresh profile. Out-of-range values are clamped.
     *   Stores the completed tutorial and levels, plus the audio and game settings. Video settings stay in `UGameUserSettings`.
     *   Pushes the player's volumes through `SMX_UserSettings` at the start of every world.
+*   **`UFIH2AudioSubsystem` (World) and `UFIH2SoundBank` (`DA_SoundBank`):** basic sounds.
+    *   The bank maps each `EFIH2SoundCue` to a sound, a volume, a pitch and a random pitch range. Changing a sound needs no code.
+    *   Starts the looping ambience at the start of every world, and listens to existing events: `UInventorySubsystem::OnItemPlaced` (object placed), `UEcosystemSubsystem::OnStateChanged` (win, loss), `FGameplayEvents::OnFishAte` (vesicle burst, at the fruit's position).
+    *   Menu buttons, tutorial buttons and the free mode unlock call `UFIH2AudioSubsystem::PlayCue` directly.
+    *   Buttons of Blueprint widgets listed in Project Settings > FIH2 > Audio > `ClickSoundWidgetClasses` (`WBP_EcosystemHUD`, `WBP_SpawnEntities` and their nested widgets) get the click from the subsystem, with no Blueprint change. It looks for new buttons every `ClickSoundScanInterval` seconds and binds each button once.
+    *   The ambience uses `SC_Music`, every other sound `SC_SFX`, so the player's volume sliders apply.
 *   **`ULevelCatalog` (`DA_LevelCatalog`):** one entry per level card.
     *   Fields: stable Id, name, description, thumbnail, map, `ULevelConfig`, sort order, required level, tutorial flag, "coming soon" flag.
     *   Adding a level needs no code.
-*   **`UFIH2ProjectSettings` (Project Settings > Game > FIH2):** save slot, level catalogue, main menu map, menu theme, sound mix and sound classes, default player settings.
+*   **`UFIH2ProjectSettings` (Project Settings > Game > FIH2):** save slot, level catalogue, main menu map, menu theme, sound mix, sound classes and sound bank, default player settings.
     *   `bSkippedTutorialCountsAsCompleted` decides whether "Skip" still counts as completing the tutorial.
 *   **`AMainMenuGameMode` / `AMainMenuPlayerController`:**
     *   No pawn; the view comes from `AMenuCameraRig`. Input is UI-only.
@@ -243,6 +249,11 @@ The **settings screen** has three sections, with "Reset" and "Apply" buttons:
     *   Tweens use real time, so game pause and time dilation do not affect them.
 *   **`AMenuCameraRig`:** slow Lissajous drift, sway, and mouse parallax for the menu camera.
 *   **`UMenuAmbientConfig` (`DA_MenuAmbient`):** menu tank population (class, count, scale range) and spawn area.
+*   **Loading screen (`UFIH2LoadingScreenSubsystem`, GameInstance):** covers every map change (startup, menu, levels, restart) with no change in the maps or menus.
+    *   During the blocking map load, `MoviePlayer` draws `SFIH2LoadingScreen` (pure Slate, menu theme colours) on its own thread.
+    *   After the load, the same widget stays on top of the viewport until no shader (PSO precache) and no texture mip is pending for `StableTime`, then fades out. It never waits longer than `MaxPostLoadWait`. The world is paused and viewport input is ignored meanwhile, so the gauge does not move behind the screen.
+    *   Settings: **Project Settings > Game > FIH2 - Chargement** (`UFIH2LoadingScreenSettings`). Off in PIE by default.
+    *   Engine startup (before the game window exists) shows `Content/Splash/Splash.bmp`, made by `SourceArt/_Scripts/make_splash.py` and staged automatically on Windows.
 
 ### 6. Interfaces and Events
 *   **`IInteractable`:** `OnHover`, `OnGrab`, `OnDropped`, `OnThrown(FVector)`, `GetName`, `GetDescription`, and `GetInfoProgress` (a progress bar for growth or incubation).
@@ -459,6 +470,7 @@ Two custom collision profiles and channels are defined in `DefaultEngine.ini`:
 | `BP_Fish` class defaults | `FFishReproductionSettings` | Breeding, egg and fry of the species |
 | Project Settings > Game > FIH2 | `UFIH2ProjectSettings` | Save slot, catalogue, menu map, theme, audio routing, default settings |
 | Project Settings > Game > FIH2 Feedback | `UEcosystemFeedbackSettings` | Murky water, ambient particles and bubbles, pulsing gauge |
+| Project Settings > Game > FIH2 - Chargement | `UFIH2LoadingScreenSettings` | Loading screen timings, what it waits for, texts |
 | `AFIH2PlayerCameraManager` defaults | `CAMERA_*` properties | Camera floor and see-through |
 | `ADecorScatter` instance in the level | `FDecorScatterLayer` rows | Outer decor meshes, counts and scales |
 
@@ -515,8 +527,8 @@ The game keeps the scale of the old placeholders: the import scales each family 
 
 ## Known Limitations
 
-*   **Audio:** there is no sound asset yet. The volume settings are saved and applied to the sound classes, but have no audible effect.
-*   **Level loading:** `OpenLevel` loads the map synchronously, so the loading indicator freezes during the load. A truly asynchronous load would need seamless travel with a transition map.
+*   **Audio:** the sounds are placeholders (`SourceArt/Audio`, imported by `SourceArt/_Scripts/ue_import_sounds.py`). A Blueprint widget missing from `ClickSoundWidgetClasses` has silent buttons; a C++ widget added there would click twice.
+*   **Level loading:** `OpenLevel` loads the map synchronously. The loading screen stays animated because `MoviePlayer` draws it on its own thread; a truly asynchronous load would need seamless travel with a transition map.
 *   **Content:** levels 2 and 3 are catalogue cards only. `APredatorFish` is empty. The `IsFleeing` blackboard key and `EFoodPreferences` are not used yet.
 *   **Hunger in Blueprint:** hunger decay and starvation death live in `BP_Fish`, while the rest of the fish logic is in C++.
 *   **Unused placeholder:** `SM_Fish_ConvictTang` and `M_Fish` are no longer referenced and could be removed.

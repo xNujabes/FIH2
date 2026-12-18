@@ -12,6 +12,7 @@
 #include "Components/VerticalBox.h"
 #include "Components/VerticalBoxSlot.h"
 #include "Engine/World.h"
+#include "System/FIH2AudioSubsystem.h"
 #include "System/TutorialSubsystem.h"
 #include "TimerManager.h"
 
@@ -208,6 +209,7 @@ void UTutorialPanelWidget::RestoreStepMessage()
 
 void UTutorialPanelWidget::HandleNextClicked()
 {
+	UFIH2AudioSubsystem::PlayCue(this, EFIH2SoundCue::UIClick);
 	if (UTutorialSubsystem* Tutorial = UTutorialSubsystem::Get(this))
 	{
 		Tutorial->Next();
@@ -216,6 +218,7 @@ void UTutorialPanelWidget::HandleNextClicked()
 
 void UTutorialPanelWidget::HandleSkipClicked()
 {
+	UFIH2AudioSubsystem::PlayCue(this, EFIH2SoundCue::UIClick);
 	if (UTutorialSubsystem* Tutorial = UTutorialSubsystem::Get(this))
 	{
 		Tutorial->Skip();
