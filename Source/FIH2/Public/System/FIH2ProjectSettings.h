@@ -10,9 +10,11 @@
 
 class ULevelCatalog;
 class UMenuTheme;
+class UFIH2SoundBank;
 class USoundClass;
 class USoundMix;
 class UWorld;
+class UUserWidget;
 
 UCLASS(Config = Game, DefaultConfig, meta = (DisplayName = "FIH2"))
 class FIH2_API UFIH2ProjectSettings : public UDeveloperSettings
@@ -67,6 +69,22 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Audio")
 	TSoftObjectPtr<USoundClass> SfxSoundClass;
+
+	/** Banque des sons du jeu (ambiance, interface, évènements). Vide = jeu muet. */
+	UPROPERTY(Config, EditAnywhere, Category = "Audio")
+	TSoftObjectPtr<UFIH2SoundBank> SoundBank;
+
+	/**
+	 * Widgets faits en Blueprint dont les boutons (UButton) jouent le clic d'interface (UIClick), branchés par
+	 * UFIH2AudioSubsystem sans modifier les Blueprints. Les widgets C++ du menu et du tutoriel jouent déjà le clic :
+	 * ne pas les ajouter ici (double clic).
+	 */
+	UPROPERTY(Config, EditAnywhere, Category = "Audio")
+	TArray<TSoftClassPtr<UUserWidget>> ClickSoundWidgetClasses;
+
+	/** SCAN_CLIC_INTERVALLE [s] [0,25–5] : fréquence de recherche des nouveaux boutons à brancher (widgets créés plus tard). */
+	UPROPERTY(Config, EditAnywhere, Category = "Audio", meta = (ClampMin = "0.25", ClampMax = "5"))
+	float ClickSoundScanInterval = 1.f;
 
 	// ---------------------------------------------------------------- Valeurs par défaut
 	/** Réglages d'un nouveau profil, et cible du bouton « Réinitialiser ». */
