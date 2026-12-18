@@ -12,6 +12,10 @@ public class FIH2 : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 
+		// Écran de chargement : MoviePlayer (affichage pendant le chargement bloquant d'une carte), RHI et
+		// RenderCore (nombre de shaders/PSO encore en préparation).
+		PrivateDependencyModuleNames.AddRange(new string[] { "MoviePlayer", "RHI", "RenderCore" });
+
 		// Uncomment if you are using Slate UI
 		// PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 		
