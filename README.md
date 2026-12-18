@@ -6,12 +6,15 @@
 
 ## Game Overview
 
-**FIH2** is an aquarium ecosystem management game developed in Unreal Engine 5.8 with C++ and Blueprints. The player looks after a tank of fish, kelp and fruit and must keep it in balance:
+**FIH2** is a serious, realistic marine ecosystem management game developed in Unreal Engine 5.8 with C++ and Blueprints. The player looks after a patch of temperate seabed (an open piece of ocean, not a closed glass tank) with fish, seaweed and food, and must keep it in balance:
 
-*   Fish get hungry over time and starve if nobody feeds them.
-*   Kelp grows, bears fruit, produces oxygen and cleans the water.
-*   Fruit that nobody eats falls, rots and pollutes the water.
+*   Fish (zebra seabream, *Diplodus cervinus*) get hungry over time and starve if nobody feeds them.
+*   Seaweed (bladder wrack, *Fucus vesiculosus*) grows, bears air bladders (vesicles), produces oxygen and cleans the water.
+*   Vesicles are the fish's food. Those that nobody eats fall, rot and pollute the water.
 *   Well-fed fish lay eggs, which hatch into fry that grow into adults.
+*   A global imbalance gauge sums up the state of the ecosystem: too high for too long and the level is lost.
+
+In the code and the asset names the seaweed is still called **kelp** (`AKelp`, `BP_Kelp`) and its vesicles **food** or **fruit** (`AFood`, `BP_Food`). The playable area is still called the **tank** (`BP_Tank`).
 
 The player acts with the mouse only: grab, drag and throw objects with physics, select an entity to read its state, and move the camera around the tank.
 
@@ -20,11 +23,14 @@ The player acts with the mouse only: grab, drag and throw objects with physics, 
 | Area | Status |
 |---|---|
 | Level 1: guided tutorial (`Main` map) | Playable from start to finish |
-| Main menu, level select, settings, save | Done |
+| Free mode with a limited inventory (US-45, US-46) | Playable, unlocked by the tutorial |
+| Main menu, level select, settings, save, in-game pause menu | Done |
 | Ecosystem simulation, reproduction, win / loss | Done |
-| Levels 2 and 3 | Listed as "Coming soon" in the level catalogue, no map yet |
+| Visual feedback: hungry fish, murky water, O₂ bubbles, pulsing gauge | Done |
+| Low poly 3D models (fucus, vesicle, seabream, egg, stones, sand, outer seabed) and material animations | Done |
+| Levels 2 and 3 | Listed as "Coming soon" in the level catalogue, no map yet (V2) |
 | Audio | Basic placeholder sounds (US-27): looping ambience, object placed, UI click, win, loss, vesicle burst, free mode unlock |
-| Predator fish | Empty class (`APredatorFish`), ignored by the simulation |
+| Predator fish | Empty class (`APredatorFish`), ignored by the simulation (V2) |
 
 ---
 
@@ -34,27 +40,40 @@ The player acts with the mouse only: grab, drag and throw objects with physics, 
 Source/FIH2/
 ├── Fish/          Fish pawn, egg, AI controller, predator stub
 │   └── AI/        Steering movement component, Behavior Tree tasks
-├── Inanimate/     Inanimate base class, kelp, sand, sand spawner, stone
-├── Bonus/         Food (kelp fruit)
-├── System/        Player controller, ecosystem, tutorial, progression, save, interfaces, events
-└── Menu/          Main menu: game mode, screens, widgets, theme, tweens, camera, level catalogue
+├── Inanimate/     Inanimate base class, kelp (fucus), sand, sand spawner, stone, outer decor scatter
+├── Bonus/         Food (fucus vesicle)
+├── System/        Player controller, camera manager, ecosystem, ecosystem feedback, tutorial, inventory,
+│                  progression, save, interfaces, events, material animation parameters
+└── Menu/          Main menu and pause menu: game mode, screens, widgets, theme, tweens, camera, level catalogue
                    (each folder is split into Public/ and Private/)
 
 Content/
-├── Map/           M_MainMenu (startup map), Main (level 1), L_TestChaos (Chaos test map)
-├── Data/          DA_LevelCatalog, DA_LevelConfig_Tutorial, DA_TutorialSequence, DA_MenuAmbient,
-│                  DT_EntitySpawnable + ST_Entities
+├── Map/           M_MainMenu (startup map), Main (level 1 and free mode), L_TestChaos (Chaos test map)
+├── Data/          DA_LevelCatalog, DA_LevelConfig_Tutorial, DA_LevelConfig_FreeMode, DA_TutorialSequence,
+│                  DA_MenuAmbient, DT_EntitySpawnable + ST_Entities
 ├── Entities/      BP_Tank, BP_Fish, BP_FishEgg, BP_FishController, BT_Fish, BB_Fish,
 │                  BP_Kelp, BP_Food, GC_Food, BP_Sand, BP_Stone
 ├── System/        BP_GameModeSandbox, BP_MainMenuGameMode, BP_MouseController, IA_* input actions, IMC_Sandbox
-├── UI/            WBP_EcosystemHUD, WBP_SpawnEntities, WBP_SpawnButton, icons
-├── Meshs/         SM_Fish_ConvictTang, SM_SeabedTank and their materials
-├── Material/      M_SelectionOverlay, M_Invisible
+├── UI/            WBP_EcosystemHUD, WBP_SpawnEntities, WBP_SpawnButton, icons (loupe, pause)
+├── Meshs/
+│   ├── Entities/  Fish (SM_Fish_DiplodusCervinus + _Fry), Fucus (A, B, C, Young), Food (vesicle + GC), Egg
+│   ├── Decor/     SM_SeabedTank, SM_SeabedOuter, stones, sand grains, seabed materials
+│   └── Shared/    T_FIH2_Palette (shared colour palette texture)
+├── Material/      Master materials (M_Fish_Master, M_Fucus_Master, egg, vesicle, M_PaletteTint),
+│   │              M_SelectionOverlay, M_HungerXRay, M_Invisible
+│   ├── Functions/ MF_FishSwim, MF_FucusSway, MF_EggEmbryoIdle (World Position Offset animations)
+│   ├── Instances/ MI_* material instances
+│   └── Ambient/   M_AmbientParticle, M_AmbientBubble
 ├── Environnement/ Caustics material
 └── Audio/         SC_Master, SC_Music, SC_SFX, SMX_UserSettings, DA_SoundBank, Sounds/ (SW_* placeholder sounds)
 
-SourceArt/         Blender and FBX sources (fish, seabed)
+SourceArt/         Blender (.blend) and FBX sources, one folder per family (Fish, Fucus, Vesicle, Egg,
+│                  Stones, Sand, Seabed, Shared), see SourceArt/README_Meshes.md
+└── _Scripts/      fih2_meshgen.py (Blender), ue_build_materials.py, ue_import_meshes.py,
+                   ue_build_ambient.py (Unreal editor Python)
 ```
+
+`SM_Fish_ConvictTang` (and its `M_Fish` material) is the former placeholder fish. It stays in the project but nothing references it any more.
 
 ---
 
@@ -124,15 +143,21 @@ The **settings screen** has three sections, with "Reset" and "Apply" buttons:
     *   **Selection:** the clicked interactable is highlighted with an overlay material (`M_SelectionOverlay`) on all its meshes. `OnSelectionChanged` and `OnSelectedInfoChanged` feed the info panel.
     *   **Loupe:** `FocusOnSelection` moves the camera pawn's spring arm in front of the selected actor with an eased interpolation. `FocusOnActors` frames a group of actors for the tutorial.
     *   `SetPersistentHighlight` lets the tutorial highlight actors without conflicting with the selection.
+    *   **Play area:** a held object (dragged or placed from the inventory) cannot leave the `Water` box of `BP_Tank` (`PlayAreaComponentName`, `PlayAreaMargin` 20 cm).
+    *   **Pause (US-32):** Escape or the gamepad Start button opens `UPauseMenuRootWidget` (Resume, Settings, Restart, Main menu). It reuses the main menu's screen stack; Restart (US-23) and Main menu ask for confirmation, then fade to black.
+*   **`AFIH2PlayerCameraManager`:** works on the final view, after the spring arm, so it covers moving, zooming, rotating and the loupe.
+    *   **Floor:** keeps the camera `FloorMargin` (30 cm) above every component tagged `SupportSurface` or `CameraFloor` (the outer seabed), and above landscapes.
+    *   **See-through:** an object the camera is inside (kelp, stone, fish) is hidden for the player's view only. The floor is never hidden.
 *   **`BP_Tank` (Pawn):** the camera pawn and the tank itself.
     *   Holds the spring arm and camera.
     *   Handles `IA_Move`, `IA_EnableFreeCam` (right mouse button), `IA_Look` and `IA_Zoom` (mouse wheel). While dragging, the wheel calls `AdjustGrabDistance` instead of zooming.
+    *   Free-look rotation, pan speed and zoom speed are multiplied by the player's camera sensitivity (US-38), read every frame from `UFIH2ProgressionSubsystem`.
     *   Holds the water volume and the seabed mesh `SM_SeabedTank`, tagged `SupportSurface` so kelp can anchor to it.
 
 ### 2. Fish and AI
 *   **`AFish` / `BP_Fish` (`APawn`, `IInteractable`):**
-    *   Kinematic static mesh root (`SM_Fish_ConvictTang`): only `UFishSteeringMovement` moves it. While the player holds the fish, `SetHeldByPlayer` switches the body to physics.
-    *   Swimming animation in the material (`M_Fish`, World Position Offset). Each fish gets a random phase in Custom Primitive Data 0 so the school does not swim in sync.
+    *   Kinematic static mesh root (`SM_Fish_DiplodusCervinus`, `SM_Fish_DiplodusCervinus_Fry` for fry): only `UFishSteeringMovement` moves it. While the player holds the fish, `SetHeldByPlayer` switches the body to physics.
+    *   **Material animation:** swimming, idle and struggling (while held) are World Position Offset in `M_Fish_Master`, through the shared `MF_FishSwim` function. The code drives them through Custom Primitive Data (indices in `MaterialAnimParams.h`, see `SourceArt/README_Meshes.md`). Each fish gets a random phase in Custom Primitive Data 0 so the school does not swim in sync.
     *   `Hunger` is an integer from 0 to 3.
         *   At `SatietyHunger` (3 by default) the fish is sated and refuses food.
         *   `BP_Fish` lowers hunger on a timer and destroys the fish at 0 if `CanStarveToDeath()` allows it.
@@ -166,7 +191,9 @@ The **settings screen** has three sections, with "Reset" and "Apply" buttons:
 
 ### 3. Plants, Food and Decor
 *   **`AInanimate` (abstract):** `AActor` + `IInteractable` with a static mesh root. Base of every non-living entity.
-*   **`AKelp` / `BP_Kelp`:**
+*   **`AInanimate::MeshVariants`:** a variant mesh is picked at random when the actor appears (kelp, stone, sand). For an item placed from the inventory it is picked as soon as the item is taken, so the preview shows the mesh that will be placed.
+*   **`AKelp` / `BP_Kelp` (fucus):**
+    *   **Meshes:** `SM_Fucus_A`, `_B`, `_C` when mature, `SM_Fucus_Young` while growing. The fronds sway in the material (`M_Fucus_Master`, `MF_FucusSway`). The collision is a box around the solid stem only, and the vesicles grow on the `Fruit_0` to `Fruit_2` sockets at the top of that stem.
     *   **Growth:** grows from `InitialScale` to `MatureScale` in `GrowthDuration` (20 s by default).
     *   **Fruit:** once mature, it bears fruit (`AFood`) on sockets or offsets, one every `SpawnInterval` (10 s), up to `MaxFruitCount` (3).
     *   **Anchoring:** a physics constraint holds it to a support surface (a component tagged `SupportSurface`, or an actor implementing `ISupportSurface`). An upright spring keeps it standing.
@@ -174,8 +201,9 @@ The **settings screen** has three sections, with "Reset" and "Apply" buttons:
     *   **Spawn placement:** when it spawns, it traces down and is placed directly on the seabed. A body falling onto a slope could go through triangle collision.
     *   **Planting:** a kelp placed or released by the player does not jump onto its anchor. Its body turns kinematic and slides and straightens to its anchored pose in `PlantDuration` (0.45 s, ease-out), then the joint is created (`FinishAttach`). Level decor anchors at once.
     *   **Anchoring animation:** when it anchors, its frond sway starts at `AttachSwayPeak` (3×) and settles back to normal in `AttachSwayDuration` (1.6 s), through Custom Primitive Data 6 (`AnimEnabled`). Kelp that anchors during the first `AttachAnimMinWorldTime` second (level decor) does not play it.
-*   **`AFood` / `BP_Food` (`IBreakable`, `IEatable`):**
-    *   **Components:** a `UBoxComponent` physics proxy as root, a Chaos `UGeometryCollectionComponent` (`GC_Food`), and an AI perception stimuli source.
+*   **`AFood` / `BP_Food` (`IBreakable`, `IEatable`), the fucus vesicle:**
+    *   **Components:** a `UBoxComponent` physics proxy as root, a Chaos `UGeometryCollectionComponent` (`GC_FucusVesicle`, fragments shown with `M_FoodFragments`), and an AI perception stimuli source.
+    *   **Rot:** the decay is shown by the `Rot` parameter of a dynamic material instance on each slot.
     *   **Lifecycle:**
         1.  *Growing* on the kelp (10 s).
         2.  *FullyGrown*: registered to AI sight and grabbable. It falls off on its own after 30 s.
@@ -184,6 +212,7 @@ The **settings screen** has three sections, with "Reset" and "Apply" buttons:
     *   **Eating:** a fish restores its hunger, `FGameplayEvents::OnFishAte` fires, and the fruit breaks into Chaos fragments before being removed. A sated fish does not eat.
 *   **`ASand` / `BP_Sand`, `AStone` / `BP_Stone`:** simple physics props.
 *   **`ASandSpawner`:** spawns the sand grains at runtime on a non-overlapping grid, traces the ground under each cell and skips blocked cells.
+*   **`ADecorScatter`:** scatters the decor outside the playable area (stones, background fucus) on `SM_SeabedOuter` with Hierarchical Instanced Static Meshes: one component per mesh, hundreds of objects for a few draw calls. Purely visual: no collision, no simulation, never counted by the ecosystem. Each layer (`FDecorScatterLayer`) sets its meshes, count, scale range, ground alignment and sink depth.
 
 ### 4. Simulation and Tutorial
 *   **`UEcosystemSubsystem`:** see *Ecosystem Simulation*.
@@ -433,6 +462,7 @@ Two custom collision profiles and channels are defined in `DefaultEngine.ini`:
 |---|---|---|
 | `DA_LevelCatalog` | `ULevelCatalog` | Level cards, maps, configs, unlock order |
 | `DA_LevelConfig_Tutorial` | `ULevelConfig` | Ecosystem rules and mission of level 1 |
+| `DA_LevelConfig_FreeMode` | `ULevelConfig` | Free mode rules and its limited inventory |
 | `DA_TutorialSequence` | `UTutorialSequence` | Tutorial steps, messages, conditions |
 | `DA_MenuAmbient` | `UMenuAmbientConfig` | Menu background population |
 | `DT_EntitySpawnable` | `ST_Entities` rows | Entities offered in the spawn panel |
@@ -441,6 +471,21 @@ Two custom collision profiles and channels are defined in `DefaultEngine.ini`:
 | Project Settings > Game > FIH2 | `UFIH2ProjectSettings` | Save slot, catalogue, menu map, theme, audio routing, default settings |
 | Project Settings > Game > FIH2 Feedback | `UEcosystemFeedbackSettings` | Murky water, ambient particles and bubbles, pulsing gauge |
 | Project Settings > Game > FIH2 - Chargement | `UFIH2LoadingScreenSettings` | Loading screen timings, what it waits for, texts |
+| `AFIH2PlayerCameraManager` defaults | `CAMERA_*` properties | Camera floor and see-through |
+| `ADecorScatter` instance in the level | `FDecorScatterLayer` rows | Outer decor meshes, counts and scales |
+
+---
+
+## 3D Art Pipeline
+
+All the V1 models are low poly and generated by code, not sculpted by hand. The full conventions, triangle budgets and import scales are in [`SourceArt/README_Meshes.md`](SourceArt/README_Meshes.md).
+
+1.  **Blender:** `SourceArt/_Scripts/fih2_meshgen.py` builds each family procedurally (`build_fucus`, `build_vesicle`, `build_stones`, `build_fish`, `build_egg`, `build_sand`, `build_seabed_outer`, `build_all`), saves the `.blend` and exports one FBX per mesh. Every shape value lives in dictionaries at the top of each section. It was written and run from Claude through a Blender MCP server (see *AI Statement of Intent*).
+2.  **Shared palette:** every face points at one cell of `T_FIH2_Palette` (64 × 64, nearest filtering, no mips), so all meshes share one texture. Vertex colours carry the animation masks (tail amplitude, fin flutter, frond sway and phase).
+3.  **Unreal:** `ue_build_materials.py` builds the WPO material functions, master materials and instances; `ue_import_meshes.py` imports the FBX with their scale, materials and collisions; `ue_build_ambient.py` builds the ambient particle and bubble materials. The scripts can be re-run at any time.
+4.  **Animation in materials:** fish swimming, egg embryo idle and fucus sway are World Position Offset, driven by Custom Primitive Data. Starvation tint and highlight are material parameters. No skeleton is needed for V1.
+
+The game keeps the scale of the old placeholders: the import scales each family so that no gameplay setting had to change.
 
 ---
 
@@ -483,10 +528,10 @@ Two custom collision profiles and channels are defined in `DefaultEngine.ini`:
 ## Known Limitations
 
 *   **Audio:** the sounds are placeholders (`SourceArt/Audio`, imported by `SourceArt/_Scripts/ue_import_sounds.py`). A Blueprint widget missing from `ClickSoundWidgetClasses` has silent buttons; a C++ widget added there would click twice.
-*   **Camera sensitivity:** the setting is saved, but `BP_Tank` does not multiply its `PanSpeed` and `ZoomSpeed` by `GetCameraSensitivity()` yet.
-*   **Level loading:** `OpenLevel` loads the map synchronously, so the loading indicator freezes during the load. A truly asynchronous load would need seamless travel with a transition map.
+*   **Level loading:** `OpenLevel` loads the map synchronously. The loading screen stays animated because `MoviePlayer` draws it on its own thread; a truly asynchronous load would need seamless travel with a transition map.
 *   **Content:** levels 2 and 3 are catalogue cards only. `APredatorFish` is empty. The `IsFleeing` blackboard key and `EFoodPreferences` are not used yet.
 *   **Hunger in Blueprint:** hunger decay and starvation death live in `BP_Fish`, while the rest of the fish logic is in C++.
+*   **Unused placeholder:** `SM_Fish_ConvictTang` and `M_Fish` are no longer referenced and could be removed.
 *   **Tests:** there are no automated tests yet.
 
 ---
@@ -497,26 +542,39 @@ Two custom collision profiles and channels are defined in `DefaultEngine.ini`:
 ## AI Statement of Intent
 
 **Project:** FIH2 Sandbox Prototype  
-**Author / Developer:** Engineering Team, GTECH MSc1  
+**Author / Developer:** William Pinel, GTECH MSc1  
 **Target Environment:** Unreal Engine 5.8
 
 ### Introduction & Context
 Throughout the development of the **FIH2** sandbox prototype, artificial intelligence tools were strategically incorporated into the engineering workflow. This statement formally details the specific tools utilized, the exact areas of application, the engineering rationale, the methodologies employed, the tangible benefits realized, and the architectural limitations encountered during development.
+
+**Timeline.** From September to late November 2026 the core systems (mouse dragging, Chaos destruction, kelp, simulation, tutorial, menu) were written by the developer, with Gemini as a technical advisor and Claude as a design and ecology advisor. From 8 December 2026 Claude was also used directly on the code: 51 of the repository's 92 commits carry a `Co-Authored-By: Claude` line, delivered through 5 pull requests that the developer reviewed and merged.
 
 ---
 
 ### 1. The Tools Used
 
 *   **Google Gemini (Advanced):** Utilized for deep analysis of Unreal Engine engine-level source patterns, component lifecycle workflows, and documentation synthesis, also used for the generation of this documentation reviewed by user.
+*   **Anthropic Claude (Claude projects and Claude Code):** Used as a coding assistant and project assistant for the later features (inventory, free mode, visual feedback, camera fixes), for keeping this documentation up to date, and for preparing commits and pull requests that were previewed and approved by the developer before being pushed. Commits made with its help carry a `Co-Authored-By: Claude` line.
+    *   The Claude project was set up as a small virtual team of seven roles: game designer, marine biologist, simulation engineer, tech lead, art director, QA tester and producer. Each role answers in its own field, disagreements are settled by fixed priorities (V1 scope first, then feasibility, readability, ecological accuracy), and every decision, assumption and open question is numbered (D-xx, H-xx, Q-xx). The developer makes every final decision.
+*   **Nano Banana (Google's Gemini image model):** Used to generate the low poly reference sheets of the 3D models (fucus, vesicle, seabream, egg, stones), from prompts written with Claude (`art/prompts-fiches-modeles-3d.md` in the project files).
+*   **Blender MCP (Model Context Protocol), as seen in class:** An MCP server that connects Claude to a running Blender instance. Claude can inspect the scene, create and edit objects and run Python inside Blender, so a model is built from a conversation instead of by hand.
+*   **Unreal Engine MCP (EngineWire plugin):** The same protocol connected to the Unreal editor, enabled on 10 November 2026 (`bEnableNativeMCP=True` in `Config/DefaultGame.ini`). Used to run the editor Python import scripts and to edit Blueprints and data assets.
 
 ---
 
 ### 2. Where AI Was Used in the Project
-AI assistance was strictly targeted at technical and algorithmic problem spaces:
+AI assistance was targeted at technical, algorithmic, ecological and art production problem spaces:
 *   **Controller Interaction Architecture:** Drafting the mouse deprojection and `UPhysicsHandleComponent` integration within `AMouseController`.
 *   **Physics Proxy Pattern Conception:** Resolving attachment incompatibilities between Unreal Engine's Chaos `GeometryCollectionComponent` and `UPhysicsHandleComponent` inside `AFood` via a dedicated `UBoxComponent` physics proxy.
 *   **AI Navigation & Vector Math:** Formulating the 3D whisker raycast sensor array and spherical rotation interpolation logic implemented in `UFishSteeringMovement::CalculateAvoidance`.
 *   **Behavior Tree Task Scaffolding:** Generating the boilerplate structure for `UBTTaskNode` instance memory (`FSwimTaskMemory`) and latent execution overrides (`ExecuteTask`, `TickTask`) in `UBTT_SwimToward`.
+*   **3D Model Generation with the Blender MCP:** All the V1 low poly models (fucus A, B, C and young, vesicle, zebra seabream and its fry, egg, five stones, sand grains, outer seabed) were produced through the Blender MCP. Instead of asking a text-to-3D generator for a finished mesh, Claude wrote `SourceArt/_Scripts/fih2_meshgen.py`, a procedural generator, ran it in Blender through the MCP, checked the result (triangle count, manifold surfaces, pivots, sockets) and adjusted the parameters. The inputs were the art direction decisions (temperate biome, *Fucus vesiculosus*, *Diplodus cervinus*) and the reference sheets in the project's art prompts.
+*   **User Interface (entirely written with Claude):** the whole UI was written with Claude: the main menu and its screens (`UMainMenuRootWidget`, level select, settings, confirmation dialog), the theme and tween subsystem, the pause menu, the tutorial panel, the inventory panel and the HUD feedback. The developer supervised every step and already knew the underlying concepts (UMG widgets, screen stacks, input modes, save settings), so the AI was used to write faster, not to learn them. Everything else in the project was co-developed: the developer wrote, directed or corrected the code alongside the AI.
+*   **Ecosystem Model and Formulas:** The simulation formulas (pollution, oxygen, asphyxia, reproduction, global gauge) were proposed by the marine biologist and simulation engineer roles of the Claude team, based on the real behaviour of the species, with each value marked as established, probable or invented for gameplay. The developer chose the values, and every one of them stays editable in `ULevelConfig`.
+*   **Art Direction and Species Choice:** The temperate biome, the zebra seabream (*Diplodus cervinus*) and the bladder wrack (*Fucus vesiculosus*, whose air bladders become the fish's food) came out of discussions with the art director and biologist roles, then were validated by the developer.
+*   **Production and Bug Fixing:** Turning the backlog into user stories (Notion), keeping the V1 / V2 scope, and fixing in batches the bugs the developer found while playing and logged with a BUG status in Notion (pull request #4).
+*   **Unreal Import Pipeline:** Writing the editor Python scripts that build the World Position Offset materials and import the FBX files with the right scale, materials and collisions (`ue_build_materials.py`, `ue_import_meshes.py`, `ue_build_ambient.py`).
 
 ---
 
@@ -526,6 +584,7 @@ Developing an interactive 3D sandbox in modern Unreal Engine involves navigating
 *   Rapidly overcome subtle syntax and linking hurdles inherent to Unreal's Enhanced Input, Behavior Tree, and Chaos Physics modules.
 *   Explore alternative design patterns for 3D navigation where standard engine 2D navigation meshes were fundamentally inapplicable.
 *   Understand issue with my code and how to fix it.
+*   Produce consistent 3D assets quickly without a dedicated 3D artist. The first plan was image-to-3D: feed the Nano Banana reference sheets to a generator (Meshy, Tripo or Hyper3D Rodin, which the Blender MCP can call), then clean the result in Blender. Those generators were not enabled, so the models were scripted through the Blender MCP instead. This turned out to be a better fit: a script gives control over things the game relies on, such as clean edge loops for the swimming animation, vertex colour masks for the material animations, a shared palette texture, triangle budgets, pivots and sockets.
 
 ---
 
@@ -534,19 +593,30 @@ AI was treated as an on-demand technical pair programmer and architectural advis
 *   **Interactive Architecture Brainstorming:** Presenting engine requirements (e.g., "How to drag non-static actors in 3D using mouse cursor deprojection without losing physics collision?") to evaluate candidate solutions.
 *   **Targeted Refactoring:** Providing initial C++ function implementations to optimize vector math or eliminate potential null-pointer dereferences in line trace routines.
 *   **Compiler & Linker Error Diagnostics:** Submitting verbose Unreal Build Tool (UBT) linker errors (such as missing module dependencies like `GeometryCollectionEngine` or `AIModule`) to rapidly identify missing `Build.cs` inclusions.
+*   **Conversational 3D Modelling Loop (Blender MCP):** describe the asset and its constraints, let Claude generate or change the script, run it in Blender through the MCP, look at the render and the statistics, then ask for corrections (for example a solid stem to carry the vesicles, or a fry modelled at the same nominal length as the adult so the switch does not jump in size). Every value stays in the script, so any asset can be rebuilt with one call.
+*   **Rules Imposed on the AI:** a local instruction file (kept out of the repository) and the Claude project settings fix the rules: a preview of the files and of the commit message, then an explicit "OK" from the developer before any commit; one logical change per commit, in Conventional Commits format, citing the decisions (D-xx) it applies; no commit on `main`, only branches and pull requests; data-driven code with named parameters (for example `CAMERA_SOL_MARGE` in `AFIH2PlayerCameraManager`) and no magic numbers; old and new values written in the commit body whenever a balance setting changes.
+*   **Playtest Loop:** the developer played each build, reported problems with screenshots and Notion tickets, and the fixes went back through the same preview and approval steps.
 
 ---
 
 ### 5. Benefits Obtained
-*   **Substantial Time Savings:** Reduced engine API lookup and boilerplate authoring time by an estimated 15 to 20 hours.
+*   **Substantial Time Savings:** The developer estimates that the AI tools saved at least one full week of working hours over the project, mostly on engine API lookup, boilerplate, 3D modelling and documentation.
 *   **Robust Architectural Design:** Facilitated the clean separation of concerns through Unreal Interfaces (`IInteractable`, `IBreakable`, `IEatable`), keeping codebase coupling low.
 *   **Optimized Algorithmic Solutions:** Produced clean, readable vector avoidance math in `FishSteeringMovement` that ran efficiently without requiring external plugins.
+*   **Reproducible Art Assets:** the 3D models come from one versioned script, so a shape, a size or a colour can be changed and every mesh re-exported in minutes, with the same conventions for all of them.
 
 ---
 
 ### 6. Limitations Encountered
 While highly beneficial, AI assistance presented several notable limitations:
 *   **Contextual Blindness to Chaos Destruction:** The AI initially recommended directly grabbing a `UGeometryCollectionComponent` with `UPhysicsHandleComponent`, which is unsupported out-of-the-box in Chaos; manual human analysis was required to diagnose the root issue and devise the `PhysicsProxy` surrogate pattern.
+*   **Visual Judgement in 3D:** through the Blender MCP the AI only sees screenshots and numbers. Proportions, silhouettes and how a model reads in the game had to be checked by the developer in Blender and in Unreal, and several iterations were needed (fucus fronds, vesicle placement, fish fins).
+*   **Procedural Style Limits:** scripted low poly modelling suits seaweed, stones and simple fish, but would be slow for organic shapes with fine detail or for skeletal animation; those stay for a later version.
+*   **Engine Specifics:** scale between Blender and Unreal, collision of thin meshes and the behaviour of geometry collections still needed in-editor testing and manual fixes.
+*   **No View of the Running Game:** the AI cannot play the game or watch it run in the editor, and it does not compile the project itself. Compilation, play-in-editor tests and visual checks were done locally by the developer, and screenshots from those tests were often needed to locate a problem.
+*   **Unreal Build Pitfalls:** some AI-written code broke the unity build (two helper functions with the same name in anonymous namespaces of different `.cpp` files), and Live Coding cannot handle new `UCLASS` or `USTRUCT` types, so a full editor rebuild was needed.
+*   **Context Lost Between Sessions:** each AI session starts without the previous one's context. A local instruction file and a project memory (decisions, conventions, paths) had to be kept up to date so that the rules and choices were not forgotten.
+*   **Invented Data Risk:** ecological figures from an AI can sound precise without being sourced. Each value was therefore labelled with a certainty level, and the values invented for gameplay are kept separate from established facts.
 
 
 ---

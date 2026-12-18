@@ -1,6 +1,6 @@
 # FIH2 – Meshes low poly (SourceArt)
 
-Générés par `SourceArt/_Scripts/fih2_meshgen.py` (Blender 5.3, via le MCP Blender), à partir des fiches de référence et de `art/prompts-meshes-et-animations.md`. Les générateurs IA (Hyper3D, Meshy…) n'étaient pas activés : les meshes sont modélisés en Python, ce qui garantit les boucles d'arêtes, les masques de couleur de vertex et les budgets.
+Générés par `SourceArt/_Scripts/fih2_meshgen.py` (Blender 5.3), script écrit et exécuté par Claude dans Blender via le MCP Blender (voir la déclaration d'usage de l'IA dans le `README.md` racine), à partir des fiches de référence et de `art/prompts-meshes-et-animations.md`. Les générateurs IA (Hyper3D, Meshy…) n'étaient pas activés : les meshes sont modélisés en Python, ce qui garantit les boucles d'arêtes, les masques de couleur de vertex et les budgets.
 
 Pour régénérer un asset, dans la console Python de Blender :
 
@@ -54,8 +54,8 @@ Les matériaux portent les noms attendus dans Unreal ; dans Blender ce sont de s
 
 ## Notes par asset
 
-- **Fucus** : frondes en rubans fermés à section losange (nervure centrale visible), 3 à 4 segments par fronde, pointes renflées et bifides. Sockets `Fruit_0`, `Fruit_1`, `Fruit_2` aux pointes les plus hautes (pas de socket sur le jeune). Collision : boîte simple (posée par `ue_import_meshes.py`).
-- **Vésicule** : surfaces fermées et étanches (0 arête non-manifold), prêtes pour la fracture GC_Food. L'état pourri se fait dans le matériau.
+- **Fucus** : frondes en rubans fermés à section losange (nervure centrale visible), 3 à 4 segments par fronde, pointes renflées et bifides. Une tige fixe (couleur de vertex R = 0, donc non animée, réglages `FUCUS_RACHIS`) monte au centre et dépasse juste les frondes, qui partent du stipe et s'évasent autour d'elle. Sockets `Fruit_0`, `Fruit_1`, `Fruit_2` au sommet de cette tige, orientés vers l'extérieur : les vésicules ne suivent pas l'ondulation (pas de socket sur le jeune). Collision : une seule boîte autour de la tige, lue dans `SM_Fucus_X.collision.json` par `ue_import_meshes.py` (`STEM_BOX`), pour que les poissons atteignent les vésicules.
+- **Vésicule** : surfaces fermées et étanches (0 arête non-manifold), fracturées en `GC_FucusVesicle` et `GC_FucusVesicle_Pair` (fragments affichés avec `M_FoodFragments`). L'état pourri se fait dans le matériau (paramètre `Rot` d'une instance dynamique, posé par `AFood`).
 - **Pierres** : enveloppes convexes à larges facettes, base plate. La teinte est en couleur de vertex : elle est appliquée par `MI_Stone` (M_PaletteTint = palette × VertexColor).
 - **Poissons** : corps en sections verticales régulières (14 boucles pour l'adulte, 9 pour l'alevin) ; nageoires en plans à 2 faces ; 5 bandes sombres. Slot 1 = nageoires (permet des nageoires translucides pour l'alevin ; peut recevoir le même matériau que le corps). Le WPO doit être dans une Material Function partagée par les deux slots.
 - **Alevin** : modélisé à la même longueur nominale que l'adulte (0,35 m) avec les mêmes axe et pivot. Une même échelle dans BP_Fish donne donc la même longueur pour les deux meshes : pas de saut de taille au passage alevin → adulte.
