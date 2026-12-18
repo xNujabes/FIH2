@@ -214,6 +214,11 @@ The **settings screen** has three sections, with "Reset" and "Apply" buttons:
     *   Tweens use real time, so game pause and time dilation do not affect them.
 *   **`AMenuCameraRig`:** slow Lissajous drift, sway, and mouse parallax for the menu camera.
 *   **`UMenuAmbientConfig` (`DA_MenuAmbient`):** menu tank population (class, count, scale range) and spawn area.
+*   **Loading screen (`UFIH2LoadingScreenSubsystem`, GameInstance):** covers every map change (startup, menu, levels, restart) with no change in the maps or menus.
+    *   During the blocking map load, `MoviePlayer` draws `SFIH2LoadingScreen` (pure Slate, menu theme colours) on its own thread.
+    *   After the load, the same widget stays on top of the viewport until no shader (PSO precache) and no texture mip is pending for `StableTime`, then fades out. It never waits longer than `MaxPostLoadWait`. The world is paused and viewport input is ignored meanwhile, so the gauge does not move behind the screen.
+    *   Settings: **Project Settings > Game > FIH2 - Chargement** (`UFIH2LoadingScreenSettings`). Off in PIE by default.
+    *   Engine startup (before the game window exists) shows `Content/Splash/Splash.bmp`, made by `SourceArt/_Scripts/make_splash.py` and staged automatically on Windows.
 
 ### 6. Interfaces and Events
 *   **`IInteractable`:** `OnHover`, `OnGrab`, `OnDropped`, `OnThrown(FVector)`, `GetName`, `GetDescription`, and `GetInfoProgress` (a progress bar for growth or incubation).
@@ -429,6 +434,7 @@ Two custom collision profiles and channels are defined in `DefaultEngine.ini`:
 | `BP_Fish` class defaults | `FFishReproductionSettings` | Breeding, egg and fry of the species |
 | Project Settings > Game > FIH2 | `UFIH2ProjectSettings` | Save slot, catalogue, menu map, theme, audio routing, default settings |
 | Project Settings > Game > FIH2 Feedback | `UEcosystemFeedbackSettings` | Murky water, ambient particles and bubbles, pulsing gauge |
+| Project Settings > Game > FIH2 - Chargement | `UFIH2LoadingScreenSettings` | Loading screen timings, what it waits for, texts |
 
 ---
 
